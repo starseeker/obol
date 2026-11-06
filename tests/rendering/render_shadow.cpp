@@ -5,8 +5,6 @@
 
 #include <Inventor/annex/FXViz/nodes/SoShadowGroup.h>
 
-#include <cstring>
-
 TEST(RenderSceneFactories, ShadowSceneRendersVisibleGeometry)
 {
     ObolTestSupport::RenderFixture fixture(256, 256);
@@ -21,11 +19,6 @@ TEST(RenderFeatureContracts, ShadowSceneChangesWhenShadowsAreDisabled)
 {
     ObolTestSupport::RenderFixture fixture(256, 256);
     ASSERT_TRUE(fixture.available());
-    if (std::strcmp(fixture.backendName(), "swrast") == 0) {
-        GTEST_SKIP() << "bundled renderer uses the unshadowed fallback because "
-                        "it cannot compile the legacy variance-shadow-map shader";
-    }
-
     auto scene = ObolTestSupport::makeScene(ObolTest::Scenes::createShadow,
                                             fixture);
     ASSERT_TRUE(fixture.render(scene.root()));

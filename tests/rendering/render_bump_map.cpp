@@ -6,7 +6,6 @@
 #include <Inventor/nodes/SoBumpMap.h>
 
 #include <array>
-#include <cstring>
 
 TEST(RenderSceneFactories, BumpMapSceneRendersVisibleGeometry)
 {
@@ -22,10 +21,6 @@ TEST(RenderFeatureContracts, BumpMapChangesSurfaceLighting)
 {
     ObolTestSupport::RenderFixture fixture(256, 256);
     ASSERT_TRUE(fixture.available());
-    if (std::strcmp(fixture.backendName(), "swrast") == 0) {
-        GTEST_SKIP() << "bundled renderer does not advertise legacy bump mapping";
-    }
-
     auto scene = ObolTestSupport::makeScene(ObolTest::Scenes::createBumpMap,
                                             fixture);
     ASSERT_TRUE(fixture.render(scene.root()));

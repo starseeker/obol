@@ -6,7 +6,6 @@
 #include <Inventor/nodes/SoTexture3.h>
 
 #include <array>
-#include <cstring>
 
 TEST(RenderSceneFactories, ThreeDimensionalTextureSceneRendersVisibleGeometry)
 {
@@ -22,11 +21,6 @@ TEST(RenderFeatureContracts, ThreeDimensionalTextureRespondsToImageChanges)
 {
     ObolTestSupport::RenderFixture fixture(256, 256);
     ASSERT_TRUE(fixture.available());
-    if (std::strcmp(fixture.backendName(), "swrast") == 0) {
-        GTEST_SKIP() << "bundled renderer does not support updating 3-D "
-                        "texture objects";
-    }
-
     auto scene = ObolTestSupport::makeScene(
         ObolTest::Scenes::createTexture3, fixture);
     ASSERT_TRUE(fixture.render(scene.root()));

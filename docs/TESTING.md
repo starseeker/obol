@@ -64,9 +64,10 @@ maximum channel error, and RMS error; there is no suite-wide hidden threshold.
 The retained files in `tests/control_images/` are GLX references produced from
 the shared canonical scene factories. Portable scenes compare against them
 with an explicit RMS tolerance in both render lanes. Bump mapping, 3-D
-textures, and GLSL shadows retain native-GL golden and mutation-based semantic
-coverage; the bundled software lane verifies their documented fallback
-renders. New backend-specific references belong below
+textures, and GLSL shadows retain native-GL golden coverage and run
+mutation-based semantic checks in both render lanes. The bundled software
+lane renders the shadow scene with variance shadow maps enabled.
+New backend-specific references belong below
 `tests/rendering/golden/<backend>/`; update either set only through a reviewed,
 intentional render change. On a visual failure, CI uploads the actual and
 absolute-difference PNGs for 14 days. Review those images before replacing a

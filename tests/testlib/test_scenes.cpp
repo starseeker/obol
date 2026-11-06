@@ -127,9 +127,6 @@
 
 #include <Inventor/gl.h>
 
-#include <cstring>
-#include <cstdlib>
-
 namespace ObolTest {
 namespace Scenes {
 
@@ -976,14 +973,6 @@ SoSeparator* createShadow(int width, int height)
     sg->intensity.setValue(0.7f);
     sg->precision.setValue(0.5f);
     sg->quality.setValue(1.0f);
-    // The bundled OSMesa GLSL implementation currently rejects the legacy
-    // gl_FrontLightModelProduct/gl_FrontMaterial struct members emitted by
-    // the shadow shader.  Keep the scene in the software-renderer lane as a
-    // meaningful geometry/fallback test; the NanoRT shadow test covers
-    // backend-independent shadow behavior there.
-    const char * backend = std::getenv("OBOL_TEST_RENDER_BACKEND");
-    if (backend && std::strcmp(backend, "swrast") == 0)
-        sg->isActive.setValue(FALSE);
     root->addChild(sg);
 
     // Shadow-casting directional light (works for both GL shadow maps and
