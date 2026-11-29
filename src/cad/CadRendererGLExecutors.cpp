@@ -3429,5 +3429,161 @@ void CadRendererGL::renderImmediateMode(
             UINT64_MAX : lastRenderedTriangleCount_ + renderedTriangleCount;
 }
 
+void
+CadRendererGL::renderTextured(const CadFramePlan &plan,
+    const SoCADAssembly &assembly, const SoGLContext *glue,
+    const SbMatrix &viewProj, const SbMatrix &viewMatrix,
+    const SbMatrix &projectionMatrix, bool fixedClipPlanes,
+    const std::unordered_map<PartId, uint64_t, std::hash<PartId>> &generations)
+{
+    const bool fixed = caps_.compatibilityProfile &&
+        (fixedClipPlanes || !caps_.canUseVbo() || !caps_.hasVAO ||
+         (caps_.isSoftwareRenderer && !softwareGlslRequested()));
+    GLint activeTexture = GL_TEXTURE0;
+    if (glue->glActiveTexture) {
+        glue->glGetIntegerv(GL_ACTIVE_TEXTURE, &activeTexture);
+        glue->glActiveTexture(GL_TEXTURE0);
+    }
+    GLint binding = 0;
+    glue->glGetIntegerv(GL_TEXTURE_BINDING_2D, &binding);
+    GLint program = 0;
+    if (glue->glUseProgramObjectARB)
+        glue->glGetIntegerv(GL_CURRENT_PROGRAM, &program);
+    const GLboolean culling = glue->glIsEnabled(GL_CULL_FACE);
+    glue->glDisable(GL_CULL_FACE);
+    GLint environment = GL_MODULATE;
+    GLboolean texturing = GL_FALSE, lighting = GL_FALSE;
+    GLfloat color[4] = {1, 1, 1, 1}, coordinates[4] = {0, 0, 0, 1};
+    GLint matrixMode = GL_MODELVIEW;
+    GLuint vao = 0;
+    if (fixed) {
+        texturing = glue->glIsEnabled(GL_TEXTURE_2D);
+        lighting = glue->glIsEnabled(GL_LIGHTING);
+        glue->glGetTexEnviv(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, &environment);
+        glue->glGetFloatv(GL_CURRENT_COLOR, color);
+        glue->glGetFloatv(GL_CURRENT_TEXTURE_COORDS, coordinates);
+        glue->glGetIntegerv(GL_MATRIX_MODE, &matrixMode);
+        if (glue->glUseProgramObjectARB) glue->glUseProgramObjectARB(0);
+        glue->glDisable(GL_LIGHTING);
+        glue->glEnable(GL_TEXTURE_2D);
+        glue->glTexEnvi(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, GL_REPLACE);
+        glue->glMatrixMode(GL_TEXTURE);
+        glue->glPushMatrix();
+        glue->glLoadIdentity();
+        glue->glMatrixMode(GL_PROJECTION);
+        glue->glPushMatrix();
+        glue->glLoadMatrixf(projectionMatrix[0]);
+        glue->glMatrixMode(GL_MODELVIEW);
+        glue->glPushMatrix();
+    } else {
+        if (!gpuRes_->textureProgram) {
+            const char *vs = "attribute vec3 a_pos; attribute vec2 a_norm;"
+                "uniform mat4 u_model; uniform mat4 u_viewProj; varying vec2 v_uv;"
+                "void main(){v_uv=a_norm;vec4 world=u_model*vec4(a_pos,1.0);"
+                "gl_Position=u_viewProj*world;}";
+            const char *fs = "uniform sampler2D u_image; uniform float u_alpha;"
+                "varying vec2 v_uv; void main(){gl_FragColor=vec4(texture2D(u_image,v_uv).rgb,u_alpha);}";
+            GLuint vertex = compileShader(glue, GL_VERTEX_SHADER_ARB, vs);
+            GLuint fragment = compileShader(glue, GL_FRAGMENT_SHADER_ARB, fs);
+            if (vertex && fragment)
+                gpuRes_->textureProgram = linkProgram(glue, vertex, fragment);
+            if (vertex) glue->glDeleteObjectARB(vertex);
+            if (fragment) glue->glDeleteObjectARB(fragment);
+        }
+        if (gpuRes_->textureProgram) {
+            glue->glUseProgramObjectARB(gpuRes_->textureProgram);
+            glue->glUniformMatrix4fvARB(glue->glGetUniformLocationARB(
+                gpuRes_->textureProgram, "u_viewProj"), 1, GL_FALSE, viewProj[0]);
+            glue->glUniform1iARB(glue->glGetUniformLocationARB(
+                gpuRes_->textureProgram, "u_image"), 0);
+            glue->glGenVertexArrays(1, &vao);
+            if (!vao) activeRenderInterrupted_ = true;
+            glue->glBindVertexArray(vao);
+        } else activeRenderInterrupted_ = true;
+    }
+    size_t deadlineWork = 0;
+    const auto frustum = extractExecutorFrustumPlanes(viewProj);
+    for (const auto &item : plan.shadedItems) {
+        if (renderInterruptedAfter(deadlineWork)) break;
+        const auto &geometry = plan.partBindings[item.partIndex].geometry;
+        if (!geometry || !geometry->shaded || geometry->shaded->texCoords.empty())
+            continue;
+        const auto &mesh = *geometry->shaded;
+        if (cadFirstDrawableInstance(plan, item, CadDrawChannel::Textured) ==
+                plan.visibleInstances.size()) continue;
+        CadTriGpu *tri = nullptr;
+        if (!fixed) {
+            const auto generation = generations.find(item.rep.part);
+            ensurePartUploaded(item.rep.part, assembly,
+                generation == generations.end() ? 0 : generation->second,
+                mesh.progressiveResidentCut, glue);
+            tri = gpuRes_->texturedTriangles(item.rep.part, mesh, glue);
+            if (!tri) { activeRenderInterrupted_ = true; break; }
+            glue->glBindVertexArray(vao);
+            glue->glBindBuffer(GL_ARRAY_BUFFER, tri->texturePosBuf);
+            glue->glVertexAttribPointerARB(0, 3, GL_FLOAT, GL_FALSE, 0, nullptr);
+            glue->glEnableVertexAttribArrayARB(0);
+            glue->glBindBuffer(GL_ARRAY_BUFFER, tri->textureUvBuf);
+            glue->glVertexAttribPointerARB(1, 2, GL_FLOAT, GL_FALSE, 0, nullptr);
+            glue->glEnableVertexAttribArrayARB(1);
+        }
+        for (uint32_t i = 0; i < item.instanceCount; ++i) {
+            if (renderInterruptedAfter(deadlineWork)) break;
+            const size_t index = item.baseInstance + i;
+            if (!cadInstanceDrawable(plan, item, index, CadDrawChannel::Textured)) continue;
+            const auto &instance = plan.visibleInstances[index];
+            if (!instance.texture || isBoxOutsideExecutorFrustum(
+                    instance.wbMin, instance.wbMax, frustum)) continue;
+            GLuint texture = gpuRes_->textureFor(instance.texture, glue);
+            if (!texture) { activeRenderInterrupted_ = true; break; }
+            glue->glBindTexture(GL_TEXTURE_2D, texture);
+            SbMatrix model;
+            model.setValue(instance.transform.data());
+            const auto cut = effectiveProgressiveCut(item.rep.part, instance.lodCut);
+            const size_t count = mesh.indexCountAtCut(cut);
+            if (fixed) {
+                model.multRight(viewMatrix);
+                glue->glLoadMatrixf(model[0]);
+                glue->glColor4ub(255, 255, 255, instance.rgba[3]);
+                glue->glBegin(GL_TRIANGLES);
+                for (size_t corner = 0; corner < count; ++corner) {
+                    glue->glTexCoord2fv(mesh.texCoords[corner].getValue());
+                    glue->glVertex3fv(mesh.positions[mesh.indices[corner]].getValue());
+                }
+                glue->glEnd();
+            } else {
+                glue->glUseProgramObjectARB(gpuRes_->textureProgram);
+                glue->glUniformMatrix4fvARB(glue->glGetUniformLocationARB(
+                    gpuRes_->textureProgram, "u_model"), 1, GL_FALSE, model[0]);
+                glue->glUniform1fARB(glue->glGetUniformLocationARB(
+                    gpuRes_->textureProgram, "u_alpha"), instance.rgba[3] / 255.0f);
+                glue->glDrawArrays(GL_TRIANGLES, 0, GLsizei(count));
+            }
+            cadAccumulateRenderedShadedWork(lastRenderedWork_, mesh, cut, count / 3, 1);
+            lastRenderedTriangleCount_ += count / 3;
+        }
+    }
+    if (fixed) {
+        glue->glPopMatrix();
+        glue->glMatrixMode(GL_PROJECTION);
+        glue->glPopMatrix();
+        glue->glMatrixMode(GL_TEXTURE);
+        glue->glPopMatrix();
+        glue->glMatrixMode(matrixMode);
+        glue->glTexEnvi(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, environment);
+        if (!texturing) glue->glDisable(GL_TEXTURE_2D);
+        if (lighting) glue->glEnable(GL_LIGHTING);
+        glue->glColor4fv(color);
+        glue->glTexCoord4fv(coordinates);
+    } else if (vao) {
+        glue->glBindVertexArray(0);
+        glue->glDeleteVertexArrays(1, &vao);
+    }
+    if (culling) glue->glEnable(GL_CULL_FACE);
+    if (glue->glUseProgramObjectARB) glue->glUseProgramObjectARB(program);
+    glue->glBindTexture(GL_TEXTURE_2D, binding);
+    if (glue->glActiveTexture) glue->glActiveTexture(activeTexture);
+}
+
 } // namespace internal
 } // namespace Obol

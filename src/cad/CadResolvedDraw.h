@@ -25,6 +25,7 @@
  */
 
 #include "CadFramePlan.h"
+#include <Obol/cad/CadGeometry.h>
 #include "CadProgressiveUtils.h"
 
 #include <cstddef>
@@ -37,7 +38,8 @@ namespace internal {
 enum class CadDrawChannel : uint8_t {
     Unlit,
     Wire,
-    Shaded
+    Shaded,
+    Textured
 };
 
 inline bool
@@ -91,6 +93,15 @@ cadInstanceDrawable(const CadFramePlan& plan, const CadDrawItem& item,
     if (!cadDrawItemOwnsInstance(plan, item, instanceIndex) ||
             cadInstanceHidden(plan, instanceIndex))
         return false;
+    if (channel == CadDrawChannel::Shaded || channel == CadDrawChannel::Textured) {
+        bool textured = false;
+        if (plan.separateTextures && plan.visibleInstances[instanceIndex].texture &&
+                item.partIndex < plan.partBindings.size()) {
+            const auto &geometry = plan.partBindings[item.partIndex].geometry;
+            textured = geometry && geometry->shaded && !geometry->shaded->texCoords.empty();
+        }
+        if (textured != (channel == CadDrawChannel::Textured)) return false;
+    }
     return channel == CadDrawChannel::Unlit ||
         !cadInstanceSubpixelReplaced(plan, instanceIndex);
 }

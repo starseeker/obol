@@ -134,6 +134,14 @@ cadValidateInstanceStyle(InstanceId instance,
     if (!sceneNormalized(style.color) || style.lineWidth <= 0.0f ||
             style.linePatternFactor == 0)
         return failure(CadSceneError::InvalidStyle);
+    if (style.texture) {
+        const auto &image = *style.texture;
+        const size_t channels = 3u;
+        if (!image.width || !image.height ||
+                image.width > SIZE_MAX / image.height / channels ||
+                image.pixels.size() != size_t(image.width) * image.height * channels)
+            return failure(CadSceneError::InvalidStyle);
+    }
     return CadSceneValidation();
 }
 

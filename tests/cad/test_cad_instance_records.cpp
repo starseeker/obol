@@ -1521,3 +1521,38 @@ TEST(CadFillStyles, AdmissionAndClippedRuns)
     EXPECT_EQ(Obol::cadAdmitPartGeometry(builder).validation.error,
         Obol::CadGeometryError::InvalidTriangleStyle);
 }
+
+TEST(CadInstanceRecords, ValidatesCornerUvsAndRgbImages)
+{
+    Obol::PartGeometryBuilder geometry;
+    Obol::TriMesh mesh;
+    mesh.positions = {SbVec3f(0,0,0), SbVec3f(1,0,0), SbVec3f(1,1,0), SbVec3f(0,1,0)};
+    mesh.indices = {0,1,2, 0,2,3};
+    for (const auto &position : mesh.positions) mesh.bounds.extendBy(position);
+    mesh.texCoords = {SbVec2f(0,0), SbVec2f(0,1), SbVec2f(0,1),
+                     SbVec2f(1,0), SbVec2f(1,1), SbVec2f(1,0)};
+    geometry.shaded = mesh;
+    EXPECT_TRUE(Obol::cadAdmitPartGeometry(geometry));
+    geometry.shaded->texCoords.pop_back();
+    EXPECT_EQ(Obol::cadAdmitPartGeometry(geometry).validation.error,
+        Obol::CadGeometryError::InvalidAttributeCount);
+    geometry.shaded = mesh;
+    geometry.shaded->texCoords[0][0] = std::numeric_limits<float>::quiet_NaN();
+    EXPECT_EQ(Obol::cadAdmitPartGeometry(geometry).validation.error,
+        Obol::CadGeometryError::NonFiniteValue);
+
+    auto image = std::make_shared<Obol::TextureImage>();
+    image->width = image->height = 1;
+    image->pixels = {255, 0, 0};
+    Obol::InstanceRecord record;
+    record.part = Obol::CadIdBuilder::partId("texture-part");
+    record.style.texture = image;
+    const auto instance = Obol::CadIdBuilder::instanceId("texture-instance");
+    EXPECT_TRUE(Obol::cadValidateInstanceRecord(instance, record));
+    image->pixels.pop_back();
+    EXPECT_EQ(Obol::cadValidateInstanceRecord(instance, record).error,
+        Obol::CadSceneError::InvalidStyle);
+    image->width = 0;
+    EXPECT_EQ(Obol::cadValidateInstanceRecord(instance, record).error,
+        Obol::CadSceneError::InvalidStyle);
+}

@@ -54,6 +54,7 @@
  */
 
 #include <Obol/cad/CadIds.h>
+#include <Obol/cad/CadSceneRecords.h>
 #include <Obol/cad/CadGpuResourceSnapshot.h>
 #include <Obol/cad/CadProgressive.h>
 #include <Obol/cad/CadViewState.h>
@@ -97,6 +98,9 @@ struct CadWireGpu {
 
 /** GPU buffers for one part's shaded triangle representation. */
 struct CadTriGpu {
+    GLuint texturePosBuf = 0;
+    GLuint textureUvBuf = 0;
+    GLsizei textureCornerCount = 0;
     GLuint posBuf   = 0; ///< float[3] positions
     GLuint normBuf  = 0; ///< float[3] normals (0 if no normals supplied)
     GLuint idxBuf   = 0; ///< uint32 triangle indices
@@ -834,7 +838,18 @@ public:
     /** Release all GL resources (call with the correct GL context active). */
     void releaseAll(const SoGLContext * glue);
 
+    GLuint textureFor(const std::shared_ptr<const TextureImage> &image,
+                      const SoGLContext *glue);
+    CadTriGpu *texturedTriangles(PartId part, const TriMesh &mesh,
+                                const SoGLContext *glue);
+    GLuint textureProgram = 0;
+
 private:
+    struct TextureResource {
+        std::weak_ptr<const TextureImage> image;
+        GLuint name = 0;
+    };
+    std::unordered_map<const TextureImage *, TextureResource> textures_;
     struct Entry {
         uint64_t    generation = 0;
         uint64_t    wireProgressiveLineage = 0;

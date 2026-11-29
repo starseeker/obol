@@ -642,6 +642,8 @@ CadGpuResources::triAllocatedBytes(const CadTriGpu& tri) noexcept
 {
     size_t bytes = tri.posCapacity > 0 ?
         static_cast<size_t>(tri.posCapacity) * 3u * sizeof(float) : 0;
+    bytes = cadSaturatingAdd(bytes,
+        size_t(tri.textureCornerCount) * 5u * sizeof(float));
     bytes = cadSaturatingAdd(bytes, tri.normCapacity > 0 ?
         static_cast<size_t>(tri.normCapacity) * 3u * sizeof(float) : 0);
     return cadSaturatingAdd(bytes, tri.idxCapacity > 0 ?
@@ -711,6 +713,10 @@ void CadGpuResources::deleteWireGpu(CadWireGpu& w, const SoGLContext * glue)
 
 void CadGpuResources::deleteTriGpu(CadTriGpu& t, const SoGLContext * glue)
 {
+    if (t.texturePosBuf) glue->glDeleteBuffers(1, &t.texturePosBuf);
+    if (t.textureUvBuf) glue->glDeleteBuffers(1, &t.textureUvBuf);
+    t.texturePosBuf = t.textureUvBuf = 0;
+    t.textureCornerCount = 0;
     if (t.vao && glue->glDeleteVertexArrays) {
         glue->glDeleteVertexArrays(1, &t.vao);
         t.vao = 0;
@@ -1409,6 +1415,12 @@ void CadGpuResources::beginProgressiveFrame()
 void CadGpuResources::endProgressiveFrame(const SoGLContext *glue)
 {
     if (!glue) return;
+    for (auto it = textures_.begin(); it != textures_.end();) {
+        if (it->second.image.expired()) {
+            glue->glDeleteTextures(1, &it->second.name);
+            it = textures_.erase(it);
+        } else ++it;
+    }
 
     /* The current stable cut can be hundreds of megabytes by itself.  Treat
      * the configured amount as a bounded auxiliary LRU reserve above that
@@ -1587,6 +1599,10 @@ CadGpuResources::resourceSnapshot() const noexcept
 {
     Obol::CadGpuResourceSnapshot snapshot;
     snapshot.ordinaryPartBufferBytes = ordinaryPartBufferBytes_;
+    for (const auto &texture : textures_)
+        if (const auto image = texture.second.image.lock())
+            snapshot.textureImageBytes = cadSaturatingAdd(
+                snapshot.textureImageBytes, image->pixels.size());
     snapshot.progressiveCutBufferBytes = progressiveBytes_;
     snapshot.progressiveActiveCutBytes = progressiveActiveBytes_;
 
@@ -3567,6 +3583,11 @@ CadGpuResources::endFrameGpuTimer(
 void CadGpuResources::releaseAll(const SoGLContext * glue)
 {
     if (glue) {
+        for (auto &texture : textures_)
+            glue->glDeleteTextures(1, &texture.second.name);
+        if (textureProgram) glue->glDeleteObjectARB(textureProgram);
+        textureProgram = 0;
+        textures_.clear();
         for (auto& kv : cache_) {
             deletePointGpu(kv.second.point, glue);
             deleteWireGpu(kv.second.wire, glue);
@@ -3671,6 +3692,84 @@ void CadGpuResources::releaseAll(const SoGLContext * glue)
     gpuTimerLastNanoseconds_ = 0;
     gpuTimerLastTriangleCount_ = 0;
     gpuTimerLastPointProxyPixelThreshold_ = 1.0f;
+}
+
+GLuint
+CadGpuResources::textureFor(const std::shared_ptr<const TextureImage> &image,
+                            const SoGLContext *glue)
+{
+    if (!image) return 0;
+    auto found = textures_.find(image.get());
+    if (found != textures_.end()) {
+        if (found->second.image.lock() == image) return found->second.name;
+        glue->glDeleteTextures(1, &found->second.name);
+        textures_.erase(found);
+    }
+    GLint maximum = 0;
+    glue->glGetIntegerv(GL_MAX_TEXTURE_SIZE, &maximum);
+    if (maximum <= 0 || image->width > uint32_t(maximum) ||
+            image->height > uint32_t(maximum)) return 0;
+    GLuint name = 0;
+    glue->glGenTextures(1, &name);
+    if (!name) return 0;
+    glue->glBindTexture(GL_TEXTURE_2D, name);
+    const GLenum pixelSettings[] = {GL_UNPACK_ALIGNMENT, GL_UNPACK_ROW_LENGTH,
+        GL_UNPACK_SKIP_ROWS, GL_UNPACK_SKIP_PIXELS};
+    GLint saved[4];
+    for (size_t i = 0; i < 4; ++i) {
+        glue->glGetIntegerv(pixelSettings[i], &saved[i]);
+        glue->glPixelStorei(pixelSettings[i], i == 0 ? 1 : 0);
+    }
+    glue->glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+    glue->glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    glue->glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT);
+    glue->glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_REPEAT);
+    glue->glTexImage2D(GL_TEXTURE_2D, 0, GL_RGB, image->width, image->height,
+        0, GL_RGB, GL_UNSIGNED_BYTE, image->pixels.data());
+    for (size_t i = 0; i < 4; ++i)
+        glue->glPixelStorei(pixelSettings[i], saved[i]);
+    GLint width = 0;
+    glue->glGetTexLevelParameteriv(GL_TEXTURE_2D, 0, GL_TEXTURE_WIDTH, &width);
+    if (width != GLint(image->width)) {
+        glue->glDeleteTextures(1, &name);
+        return 0;
+    }
+    textures_.emplace(image.get(), TextureResource{image, name});
+    return name;
+}
+
+CadTriGpu *
+CadGpuResources::texturedTriangles(PartId part, const TriMesh &mesh,
+                                  const SoGLContext *glue)
+{
+    if (mesh.indices.empty() || mesh.indices.size() != mesh.texCoords.size() ||
+            mesh.indices.size() > size_t(std::numeric_limits<GLsizei>::max()))
+        return nullptr;
+    auto &entry = cache_[part];
+    const size_t before = ordinaryEntryAllocatedBytes(entry);
+    auto &tri = entry.tri;
+    if (tri.textureCornerCount == GLsizei(mesh.indices.size())) return &tri;
+    std::vector<SbVec3f> corners;
+    corners.reserve(mesh.indices.size());
+    for (auto index : mesh.indices) corners.push_back(mesh.positions[index]);
+    if (!tri.texturePosBuf) glue->glGenBuffers(1, &tri.texturePosBuf);
+    if (!tri.textureUvBuf) glue->glGenBuffers(1, &tri.textureUvBuf);
+    glue->glBindBuffer(GL_ARRAY_BUFFER, tri.texturePosBuf);
+    glue->glBufferData(GL_ARRAY_BUFFER, corners.size() * sizeof(SbVec3f),
+        corners.data(), GL_STATIC_DRAW);
+    if (!cadBoundBufferHasCapacity(glue, GL_ARRAY_BUFFER,
+            corners.size() * sizeof(SbVec3f))) return nullptr;
+    glue->glBindBuffer(GL_ARRAY_BUFFER, tri.textureUvBuf);
+    glue->glBufferData(GL_ARRAY_BUFFER, mesh.texCoords.size() * sizeof(SbVec2f),
+        mesh.texCoords.data(), GL_STATIC_DRAW);
+    if (!cadBoundBufferHasCapacity(glue, GL_ARRAY_BUFFER,
+            mesh.texCoords.size() * sizeof(SbVec2f))) return nullptr;
+    tri.textureCornerCount = GLsizei(mesh.indices.size());
+    cadReplaceAccountedBytes(ordinaryPartBufferBytes_, before,
+        ordinaryEntryAllocatedBytes(entry));
+    cadAddUploadCounter(ordinaryPartFullUploadBytes_,
+        mesh.indices.size() * (sizeof(SbVec3f) + sizeof(SbVec2f)));
+    return &tri;
 }
 
 } // namespace internal

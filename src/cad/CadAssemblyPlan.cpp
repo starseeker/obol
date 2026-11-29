@@ -590,11 +590,15 @@ bool SoCADAssemblyImpl::patchCachedInstanceStyle(Obol::InstanceId instance) {
             return false;
         auto& record = cachedPlan_.visibleInstances[indexFound->second];
         const bool wasOpaque = record.rgba[3] == 255;
+        const bool wasTextured = bool(record.texture);
         const float oldLineWidth = record.lineWidth;
         const uint16_t oldLinePattern = record.linePattern;
         const uint16_t oldLinePatternFactor = record.linePatternFactor;
         const Obol::InstanceStyle& style = instanceFound->second.style;
         record.rgba = cadPackInstanceStyleColor(style);
+        if (record.texture) --cachedPlan_.texturedInstanceCount;
+        record.texture = style.useGeometryColor ? style.texture : nullptr;
+        if (record.texture) ++cachedPlan_.texturedInstanceCount;
         if (cadDebugEnabled()) {
             std::fprintf(stderr,
                 "SoCADAssembly patch style instance=%016llx:%016llx "
@@ -624,6 +628,8 @@ bool SoCADAssemblyImpl::patchCachedInstanceStyle(Obol::InstanceId instance) {
          * color-only style change is an instance-stream update in every draw
          * mode, but changes to either grouping property need a new plan.
          */
+        if (wasTextured != bool(record.texture))
+            return false;
         if (wasOpaque != (record.rgba[3] == 255))
             return false;
         const bool hasWirePlan = cachedDrawModeHasWire();
@@ -784,6 +790,7 @@ void SoCADAssemblyImpl::finishSparsePresentationPatch(bool visibilityChanged) {
         using namespace Obol::internal;
 
         CadFramePlan plan;
+        plan.separateTextures = dm != Obol::CadDrawMode::HiddenLine;
         if (instances_.empty()) return plan;
         size_t workSinceAbortCheck = 256u;
         const auto abortRequested = [&]() {
@@ -865,6 +872,8 @@ void SoCADAssemblyImpl::finishSparsePresentationPatch(bool visibilityChanged) {
             // highlight color here.
             const bool isSel = selected.count(iid) != 0;
             vi.rgba = cadPackInstanceStyleColor(idata.style);
+            vi.texture = idata.style.useGeometryColor ? idata.style.texture : nullptr;
+            if (vi.texture) ++plan.texturedInstanceCount;
             vi.lineWidth = std::max(1.0f, idata.style.lineWidth);
             vi.linePattern = idata.style.linePattern;
             vi.linePatternFactor = std::max<uint16_t>(
@@ -1607,6 +1616,7 @@ bool SoCADAssemblyImpl::partGeometryPlanCompatible(
         }
         cachedPlan_.transparentVisibleInstanceCount +=
             delta.transparentVisibleInstanceCount;
+        cachedPlan_.texturedInstanceCount += delta.texturedInstanceCount;
         for (CadPartBinding& binding : delta.partBindings)
             cachedPlan_.partBindings.push_back(std::move(binding));
         const auto appendItems = [visibleBase, partBase](
@@ -1799,6 +1809,9 @@ bool SoCADAssemblyImpl::patchCachedInstancePartRebind(
             visible.transform.data(), data.localToRoot[0],
             16 * sizeof(float));
         visible.rgba = cadPackInstanceStyleColor(data.style);
+        if (visible.texture) --cachedPlan_.texturedInstanceCount;
+        visible.texture = data.style.useGeometryColor ? data.style.texture : nullptr;
+        if (visible.texture) ++cachedPlan_.texturedInstanceCount;
         visible.lineWidth = std::max(1.0f, data.style.lineWidth);
         visible.linePattern = data.style.linePattern;
         visible.linePatternFactor = std::max<uint16_t>(

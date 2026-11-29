@@ -270,6 +270,11 @@ validateMesh(const Obol::TriMesh& mesh) noexcept
     for (size_t i = 0; i < mesh.normals.size(); ++i)
         if (!finite(mesh.normals[i]))
             return failure(CadGeometryError::NonFiniteValue, i);
+    if (!mesh.texCoords.empty() && mesh.texCoords.size() != mesh.indices.size())
+        return failure(CadGeometryError::InvalidAttributeCount, mesh.texCoords.size());
+    for (size_t i = 0; i < mesh.texCoords.size(); ++i)
+        if (!std::isfinite(mesh.texCoords[i][0]) || !std::isfinite(mesh.texCoords[i][1]))
+            return failure(CadGeometryError::NonFiniteValue, i);
     if (mesh.indices.size() % 3u != 0u)
         return failure(CadGeometryError::InvalidPrimitiveCount,
             mesh.indices.size());

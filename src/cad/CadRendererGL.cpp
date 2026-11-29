@@ -2612,7 +2612,7 @@ void CadRendererGL::completeDirectSoftwareWireFrame(
 }
 
 void CadRendererGL::render(
-        const CadFramePlan& plan,
+        const CadFramePlan& inputPlan,
         const SoCADAssembly& assembly,
         const Obol::CadViewState& viewState,
         SoGLRenderAction*    action,
@@ -2627,6 +2627,9 @@ void CadRendererGL::render(
                                  std::hash<PartId>>& partGenMap)
 {
     std::lock_guard<std::recursive_mutex> resourceLock(resourceMutex_);
+    const CadFramePlan &plan = inputPlan;
+    const bool hasTextures = plan.separateTextures && plan.texturedInstanceCount &&
+        !plan.shadedItems.empty();
     assemblyModel_ = assemblyModel;
     activeRenderInterrupted_ = false;
     const Obol::CadViewState *previousViewState = activeViewState_;
@@ -2699,6 +2702,11 @@ void CadRendererGL::render(
     const auto finishFrameResources = [&](bool publish) {
         if (!frameResourcesOpen)
             return;
+        if (publish && hasTextures) {
+            renderTextured(inputPlan, assembly, glue, viewProj, viewMatrix,
+                projectionMatrix, fixedFunctionClipPlanes, partGenMap);
+            publish = !renderInterrupted();
+        }
         gpuRes_->endTriangleAtlasFrame(glue);
         gpuRes_->endProgressiveFrame(glue);
         frameResourcesOpen = false;

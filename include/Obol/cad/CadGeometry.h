@@ -43,6 +43,7 @@
 #include <Inventor/SbColor.h>
 #include <Inventor/SbColor4f.h>
 #include <Inventor/SbVec3f.h>
+#include <Inventor/SbVec2f.h>
 
 #include <Obol/cad/CadProgressive.h>
 
@@ -346,6 +347,10 @@ struct TriMesh {
     /* A nonzero lineage certifies identical append-only position, normal,
      * and index prefixes across immutable generations. */
     uint64_t progressiveLineage = 0;
+
+    /* Optional UVs in triangle-corner order, independent of position sharing.
+     * This preserves authored seams without duplicating CPU positions. */
+    std::vector<SbVec2f> texCoords;
 
     size_t triangleCount() const noexcept
     {

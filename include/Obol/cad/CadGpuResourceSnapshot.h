@@ -55,6 +55,7 @@ struct CadGpuResourceSnapshot {
     uint64_t progressiveEvictionCount = 0;
     uint64_t triangleAtlasReclamationCount = 0;
     bool atlasAdmissionPressure = false;
+    size_t textureImageBytes = 0;
 };
 
 } // namespace Obol

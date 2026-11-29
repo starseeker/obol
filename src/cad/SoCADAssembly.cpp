@@ -1217,6 +1217,8 @@ SoCADAssembly::upsertInstances(
             const bool transformChanged =
                 !(prior->second.localToRoot == update.record.localToRoot);
             const bool styleChanged =
+                prior->second.style.texture != update.record.style.texture ||
+                prior->second.style.useGeometryColor != update.record.style.useGeometryColor ||
                 prior->second.style.hasColorOverride !=
                     update.record.style.hasColorOverride ||
                 !(prior->second.style.color == update.record.style.color) ||

@@ -49,6 +49,13 @@
 
 namespace Obol {
 
+/** Immutable, tightly packed RGB8 image.  Row zero corresponds to v=0. */
+struct TextureImage {
+    uint32_t width = 0;
+    uint32_t height = 0;
+    std::vector<uint8_t> pixels;
+};
+
 struct InstanceStyle {
     bool hasColorOverride = false;
     /** False while selection, highlighting, or another application policy
@@ -59,6 +66,7 @@ struct InstanceStyle {
     float lineWidth = 1.0f;
     uint16_t linePattern = 0xffffu;
     uint16_t linePatternFactor = 1u;
+    std::shared_ptr<const TextureImage> texture;
 };
 
 /** One retained occurrence of shared part geometry. */

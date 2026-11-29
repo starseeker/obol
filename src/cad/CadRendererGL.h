@@ -448,6 +448,12 @@ private:
     static void contextDestroyed(uint32_t contextId, void *closure);
     void releaseContext(uint32_t contextId, const SoGLContext *glue);
 
+    void renderTextured(const CadFramePlan &plan, const SoCADAssembly &assembly,
+        const SoGLContext *glue, const SbMatrix &viewProj,
+        const SbMatrix &viewMatrix, const SbMatrix &projectionMatrix,
+        bool fixedClipPlanes,
+        const std::unordered_map<PartId, uint64_t, std::hash<PartId>> &generations);
+
     // Ensure capabilities have been detected and shaders compiled
     bool ensureReady(const SoGLContext * glue);
 

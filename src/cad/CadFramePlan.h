@@ -61,6 +61,7 @@
 namespace Obol {
 
 class PartGeometry;
+struct TextureImage;
 
 namespace internal {
 
@@ -116,9 +117,9 @@ struct CadRepKey {
 // ---------------------------------------------------------------------------
 
 /**
- * @brief Per-instance data packed for GPU upload.
+ * @brief CPU instance record with numeric fields packed for GPU upload.
  *
- * Laid out to be uploadable as a vertex attribute or SSBO element:
+ * Numeric payload for vertex attributes or SSBO elements:
  *   - 16 floats for the 4×4 local-to-world transform (column-major)
  *   - 4 bytes RGBA color
  *   - 1 uint32 part index within the frame plan's part list
@@ -140,6 +141,8 @@ struct CadVisibleInstance {
     /// frustum culling (avoids drawing instances completely outside the view).
     float wbMin[3] = {0.0f, 0.0f, 0.0f};
     float wbMax[3] = {0.0f, 0.0f, 0.0f};
+    /* CPU ownership; GPU instance packing consumes only the numeric fields. */
+    std::shared_ptr<const TextureImage> texture;
 };
 
 // ---------------------------------------------------------------------------
@@ -385,6 +388,8 @@ struct CadPartGeometryDelta {
  * database and LoD choices, then hands it to CadRendererGL to execute.
  */
 struct CadFramePlan {
+    bool separateTextures = true;
+    size_t texturedInstanceCount = 0;
     /** Changes whenever immutable presentation data in this plan changes. */
     uint64_t revision = 0;
 

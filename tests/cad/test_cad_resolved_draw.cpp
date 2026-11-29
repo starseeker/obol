@@ -11,6 +11,8 @@
 #include "CadShaderSources.h"
 
 #include <Obol/cad/CadProgressive.h>
+#include <Obol/cad/CadGeometryValidation.h>
+#include <Obol/cad/CadSceneRecords.h>
 
 #include <gtest/gtest.h>
 
@@ -315,4 +317,33 @@ TEST(CadResolvedDraw, ReportsCachedVisibleTransparency)
     EXPECT_FALSE(plan.hasVisibleTransparency());
     plan.transparentVisibleInstanceCount = 1;
     EXPECT_TRUE(plan.hasVisibleTransparency());
+}
+
+TEST(CadResolvedDraw, RoutesTexturedSurfacesWithoutChangingOtherChannels)
+{
+    PartGeometryBuilder builder;
+    TriMesh mesh;
+    mesh.positions = {SbVec3f(0,0,0), SbVec3f(1,0,0), SbVec3f(0,1,0)};
+    mesh.indices = {0,1,2};
+    mesh.texCoords = {SbVec2f(0,0), SbVec2f(1,0), SbVec2f(0,1)};
+    for (const auto &point : mesh.positions) mesh.bounds.extendBy(point);
+    builder.shaded = mesh;
+    const auto admitted = cadAdmitPartGeometry(std::move(builder));
+    ASSERT_TRUE(admitted);
+    auto image = std::make_shared<TextureImage>();
+    image->width = image->height = 1;
+    image->pixels = {255, 0, 0};
+    CadFramePlan plan;
+    plan.visibleInstances.push_back(instance(0));
+    plan.visibleInstances[0].texture = image;
+    plan.partBindings.emplace_back();
+    plan.partBindings[0].geometry = admitted.geometry.shared();
+    CadDrawItem item;
+    item.instanceCount = 1;
+    EXPECT_FALSE(cadInstanceDrawable(plan, item, 0, CadDrawChannel::Shaded));
+    EXPECT_TRUE(cadInstanceDrawable(plan, item, 0, CadDrawChannel::Textured));
+    EXPECT_TRUE(cadInstanceDrawable(plan, item, 0, CadDrawChannel::Wire));
+    plan.separateTextures = false;
+    EXPECT_TRUE(cadInstanceDrawable(plan, item, 0, CadDrawChannel::Shaded));
+    EXPECT_FALSE(cadInstanceDrawable(plan, item, 0, CadDrawChannel::Textured));
 }
