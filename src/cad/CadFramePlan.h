@@ -444,9 +444,15 @@ struct CadFramePlan {
      * every occurrence merely to decide whether blending is needed.
      */
     size_t transparentVisibleInstanceCount = 0;
+    size_t opaqueVisibleInstanceCount = 0;
 
     bool hasVisibleTransparency() const noexcept {
         return transparentVisibleInstanceCount != 0;
+    }
+
+    bool allVisibleTransparent() const noexcept {
+        return transparentVisibleInstanceCount != 0 &&
+            opaqueVisibleInstanceCount == 0;
     }
 
     /**

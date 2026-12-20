@@ -509,6 +509,9 @@ bool SoCADAssemblyImpl::patchCachedInstanceFlags(Obol::InstanceId instance) {
         const bool wasTransparent =
             !(record.flags & Obol::internal::CadInstanceHidden) &&
             record.rgba[3] < 255;
+        const bool wasOpaque =
+            !(record.flags & Obol::internal::CadInstanceHidden) &&
+            record.rgba[3] == 255;
         uint32_t flags = record.flags &
             ~(Obol::internal::CadInstanceSelected |
               Obol::internal::CadInstanceHidden |
@@ -526,11 +529,20 @@ bool SoCADAssemblyImpl::patchCachedInstanceFlags(Obol::InstanceId instance) {
         const bool isTransparent =
             !(record.flags & Obol::internal::CadInstanceHidden) &&
             record.rgba[3] < 255;
+        const bool isOpaque =
+            !(record.flags & Obol::internal::CadInstanceHidden) &&
+            record.rgba[3] == 255;
         if (wasTransparent != isTransparent) {
             if (isTransparent)
                 ++cachedPlan_.transparentVisibleInstanceCount;
             else if (cachedPlan_.transparentVisibleInstanceCount)
                 --cachedPlan_.transparentVisibleInstanceCount;
+        }
+        if (wasOpaque != isOpaque) {
+            if (isOpaque)
+                ++cachedPlan_.opaqueVisibleInstanceCount;
+            else if (cachedPlan_.opaqueVisibleInstanceCount)
+                --cachedPlan_.opaqueVisibleInstanceCount;
         }
         constexpr uint32_t classifierFlags =
             Obol::internal::CadInstanceHidden |
@@ -691,6 +703,11 @@ void SoCADAssemblyImpl::projectDisplayPlanes(const SbMatrix& rootToClip,
                     --cachedPlan_.transparentVisibleInstanceCount;
                 else if (!hidden)
                     ++cachedPlan_.transparentVisibleInstanceCount;
+            } else {
+                if (hidden && cachedPlan_.opaqueVisibleInstanceCount)
+                    --cachedPlan_.opaqueVisibleInstanceCount;
+                else if (!hidden)
+                    ++cachedPlan_.opaqueVisibleInstanceCount;
             }
         }
         if (valid) {
@@ -920,8 +937,12 @@ void SoCADAssemblyImpl::finishSparsePresentationPatch(bool visibilityChanged) {
             if (!isHidden && !idata.worldBounds.isEmpty())
                 plan.worldBounds.extendBy(idata.worldBounds);
 
-            if (!isHidden && vi.rgba[3] < 255)
-                ++plan.transparentVisibleInstanceCount;
+            if (!isHidden) {
+                if (vi.rgba[3] < 255)
+                    ++plan.transparentVisibleInstanceCount;
+                else
+                    ++plan.opaqueVisibleInstanceCount;
+            }
 
             plan.visibleInstances.push_back(std::move(vi));
         };
@@ -1498,10 +1519,14 @@ bool SoCADAssemblyImpl::partGeometryPlanCompatible(
          */
         for (const uint32_t oldIndex : replacedIndices) {
             auto& oldVisible = cachedPlan_.visibleInstances[oldIndex];
-            if (!(oldVisible.flags & CadInstanceHidden) &&
-                    oldVisible.rgba[3] < 255 &&
-                    cachedPlan_.transparentVisibleInstanceCount)
-                --cachedPlan_.transparentVisibleInstanceCount;
+            if (!(oldVisible.flags & CadInstanceHidden)) {
+                if (oldVisible.rgba[3] < 255 &&
+                        cachedPlan_.transparentVisibleInstanceCount)
+                    --cachedPlan_.transparentVisibleInstanceCount;
+                else if (oldVisible.rgba[3] == 255 &&
+                        cachedPlan_.opaqueVisibleInstanceCount)
+                    --cachedPlan_.opaqueVisibleInstanceCount;
+            }
             oldVisible.flags |= CadInstanceHidden;
             progressiveShadedPlanGroupByInstance_.erase(
                 oldVisible.instanceId);
@@ -1616,6 +1641,8 @@ bool SoCADAssemblyImpl::partGeometryPlanCompatible(
         }
         cachedPlan_.transparentVisibleInstanceCount +=
             delta.transparentVisibleInstanceCount;
+        cachedPlan_.opaqueVisibleInstanceCount +=
+            delta.opaqueVisibleInstanceCount;
         cachedPlan_.texturedInstanceCount += delta.texturedInstanceCount;
         for (CadPartBinding& binding : delta.partBindings)
             cachedPlan_.partBindings.push_back(std::move(binding));
@@ -1805,6 +1832,9 @@ bool SoCADAssemblyImpl::patchCachedInstancePartRebind(
         const bool wasTransparent =
             !(visible.flags & CadInstanceHidden) &&
             visible.rgba[3] < 255;
+        const bool wasOpaque =
+            !(visible.flags & CadInstanceHidden) &&
+            visible.rgba[3] == 255;
         std::memcpy(
             visible.transform.data(), data.localToRoot[0],
             16 * sizeof(float));
@@ -1834,11 +1864,20 @@ bool SoCADAssemblyImpl::patchCachedInstancePartRebind(
         const bool isTransparent =
             !(visible.flags & CadInstanceHidden) &&
             visible.rgba[3] < 255;
+        const bool isOpaque =
+            !(visible.flags & CadInstanceHidden) &&
+            visible.rgba[3] == 255;
         if (wasTransparent != isTransparent) {
             if (isTransparent)
                 ++cachedPlan_.transparentVisibleInstanceCount;
             else if (cachedPlan_.transparentVisibleInstanceCount)
                 --cachedPlan_.transparentVisibleInstanceCount;
+        }
+        if (wasOpaque != isOpaque) {
+            if (isOpaque)
+                ++cachedPlan_.opaqueVisibleInstanceCount;
+            else if (cachedPlan_.opaqueVisibleInstanceCount)
+                --cachedPlan_.opaqueVisibleInstanceCount;
         }
         if (!data.worldBounds.isEmpty()) {
             SbVec3f minimum, maximum;

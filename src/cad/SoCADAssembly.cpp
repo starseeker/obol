@@ -188,8 +188,9 @@ private:
  * cannot leak CAD-local blending state when an exception unwinds the frame. */
 class CadBlendStateGuard {
 public:
-    CadBlendStateGuard(const SoGLContext *glue, bool activate) :
-        glue_(glue), active_(activate)
+    CadBlendStateGuard(const SoGLContext *glue, bool activate,
+                       bool disableDepthWrite) :
+        glue_(glue), active_(activate), disableDepthWrite_(disableDepthWrite)
     {
         if (!active_)
             return;
@@ -198,12 +199,18 @@ public:
         glue_->glGetIntegerv(GL_BLEND_DST, &destination_);
         glue_->glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
         glue_->glEnable(GL_BLEND);
+        if (disableDepthWrite_) {
+            glue_->glGetBooleanv(GL_DEPTH_WRITEMASK, &depthWriteMask_);
+            glue_->glDepthMask(GL_FALSE);
+        }
     }
 
     ~CadBlendStateGuard()
     {
         if (!active_)
             return;
+        if (disableDepthWrite_)
+            glue_->glDepthMask(depthWriteMask_);
         glue_->glBlendFunc(static_cast<GLenum>(source_),
                            static_cast<GLenum>(destination_));
         if (enabled_)
@@ -218,7 +225,9 @@ public:
 private:
     const SoGLContext *glue_;
     bool active_ = false;
+    bool disableDepthWrite_ = false;
     GLboolean enabled_ = GL_FALSE;
+    GLboolean depthWriteMask_ = GL_TRUE;
     GLint source_ = GL_ONE;
     GLint destination_ = GL_ZERO;
 };
@@ -2064,7 +2073,10 @@ SoCADAssembly::GLRender(SoGLRenderAction* action)
     const GLboolean light0Enabled = glue->glIsEnabled(GL_LIGHT0);
     const bool hasTransparency =
         impl_->cachedPlan_.hasVisibleTransparency();
-    CadBlendStateGuard blendState(glue, hasTransparency);
+    const bool disableDepthWrite =
+        impl_->cachedPlan_.allVisibleTransparent() &&
+        drawMode != Obol::CadDrawMode::HiddenLine;
+    CadBlendStateGuard blendState(glue, hasTransparency, disableDepthWrite);
 
     Obol::internal::cadAdvanceIdentity(impl_->renderExecutionSerial_);
 
