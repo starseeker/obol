@@ -126,6 +126,7 @@ public:
     SoSFFloat  pointProxyPixelThreshold;
     SoSFBool   cameraMotionFrameReuse;
     SoSFEnum   softwareWireMode;
+    SoSFFloat  shadedEdgeColorScale;
 
     virtual SbBool affectsState(void) const override;
     virtual void doAction(SoAction *action) override;

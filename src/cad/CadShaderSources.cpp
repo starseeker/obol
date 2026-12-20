@@ -57,6 +57,7 @@ const char * const kWireFS1 =
     "uniform vec3 u_backgroundBottom;\n"
     "uniform vec3 u_backgroundTop;\n"
     "uniform vec2 u_backgroundViewport;\n"
+    "uniform float u_edgeDarken;\n"
     "varying vec4 v_color;\n"
     "void main() {\n"
     "    if (u_backgroundMask != 0) {\n"
@@ -64,7 +65,7 @@ const char * const kWireFS1 =
     "        float t = clamp((gl_FragCoord.y - u_backgroundViewport.x) / height, 0.0, 1.0);\n"
     "        gl_FragColor = vec4(mix(u_backgroundBottom, u_backgroundTop, t), 1.0);\n"
     "    } else {\n"
-    "        gl_FragColor = v_color;\n"
+    "        gl_FragColor = vec4(v_color.rgb * (1.0 - u_edgeDarken), v_color.a);\n"
     "    }\n"
     "}\n";
 
@@ -448,9 +449,10 @@ const char * const kWirePopVS2 =
 
 const char * const kWireFS2 =
     "#version 140\n"
+    "uniform float u_edgeDarken;\n"
     "in  vec4 v_color;\n"
     "out vec4 fragColor;\n"
-    "void main() { fragColor = v_color; }\n";
+    "void main() { fragColor = vec4(v_color.rgb * (1.0 - u_edgeDarken), v_color.a); }\n";
 
 const char * const kShadedVS2 =
     "#version 140\n"

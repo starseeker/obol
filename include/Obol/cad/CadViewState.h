@@ -116,6 +116,9 @@ struct CadViewState {
     float pointProxyPixelThreshold = CadMinimumPointProxyPixels;
     bool cameraMotionFrameReuse = false;
     CadSoftwareWireMode softwareWireMode = CadSoftwareWireMode::AUTO;
+    /** RGB scale applied to wire edges in ShadedWithEdges mode (1.0 = part color,
+     *  e.g. 0.22 = dark charcoal feature edges).  Alpha is preserved. */
+    float shadedEdgeColorScale = 1.0f;
 
     bool operator==(const CadViewState& other) const noexcept
     {
@@ -128,7 +131,8 @@ struct CadViewState {
                 other.progressiveCutNextFraction &&
             pointProxyPixelThreshold == other.pointProxyPixelThreshold &&
             cameraMotionFrameReuse == other.cameraMotionFrameReuse &&
-            softwareWireMode == other.softwareWireMode;
+            softwareWireMode == other.softwareWireMode &&
+            shadedEdgeColorScale == other.shadedEdgeColorScale;
     }
 
     bool operator!=(const CadViewState& other) const noexcept

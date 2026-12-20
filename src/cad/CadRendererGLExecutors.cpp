@@ -1719,6 +1719,7 @@ void CadRendererGL::renderVboLoop(
                     glue->glUseProgramObjectARB(activeProgram);
                     glue->glUniformMatrix4fvARB(
                         loc.viewProjection, 1, GL_FALSE, vpData);
+                    uploadWireEdgeDarken(glue, activeProgram);
                 }
                 glue->glUniformMatrix4fvARB(loc.model, 1, GL_FALSE,
                                             inst.transform.data());

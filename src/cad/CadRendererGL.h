@@ -455,6 +455,8 @@ private:
     CadOitPass activeOitPass_ = CadOitPass::None;
 
     bool oitEnabledForContext() const;
+    float activeWireEdgeDarken() const;
+    void uploadWireEdgeDarken(const SoGLContext *glue, GLuint program) const;
     template <typename DrawFn>
     bool renderShadedWithOit(const CadFramePlan& plan,
                              const SoGLContext* glue,

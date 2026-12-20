@@ -311,6 +311,7 @@ void CadRendererGL::renderInstanced(
                     glue->glUseProgramObjectARB(activeProgram);
                     glue->glUniformMatrix4fvARB(
                         loc.viewProjection, 1, GL_FALSE, vp);
+                    uploadWireEdgeDarken(glue, activeProgram);
                 }
                 if (variant) {
                     uploadProgressivePositionUniforms(

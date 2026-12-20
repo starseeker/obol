@@ -631,6 +631,7 @@ bool CadRendererGL::renderFlatWire(
         glue->glVertexPointer(3, GL_FLOAT, 3 * sizeof(float), nullptr);
     } else {
         glue->glUseProgramObjectARB(shaders_.wire);
+        uploadWireEdgeDarken(glue, shaders_.wire);
     const GLint locVP = glue->glGetUniformLocationARB(shaders_.wire, "u_viewProj");
     const GLint locModel = glue->glGetUniformLocationARB(shaders_.wire, "u_model");
         locColor = glue->glGetUniformLocationARB(shaders_.wire, "u_color");
@@ -653,8 +654,12 @@ bool CadRendererGL::renderFlatWire(
     bool drawCompleted = true;
     for (const CadFlatWireGroup& group : flat.groups) {
         if (fixedFunction) {
-            glue->glColor4ub(group.rgba[0], group.rgba[1],
-                             group.rgba[2], group.rgba[3]);
+            const float scale = 1.0f - activeWireEdgeDarken();
+            glue->glColor4ub(
+                static_cast<GLubyte>(group.rgba[0] * scale),
+                static_cast<GLubyte>(group.rgba[1] * scale),
+                static_cast<GLubyte>(group.rgba[2] * scale),
+                group.rgba[3]);
         } else {
             const float color[4] = {group.rgba[0] / 255.0f,
                                     group.rgba[1] / 255.0f,
@@ -1828,6 +1833,7 @@ bool CadRendererGL::renderFlatTriangleEdges(
         }
     } else {
         glue->glUseProgramObjectARB(shaders_.wire);
+        uploadWireEdgeDarken(glue, shaders_.wire);
         const GLint locVP = glue->glGetUniformLocationARB(shaders_.wire,
                                                           "u_viewProj");
         const GLint locModel = glue->glGetUniformLocationARB(shaders_.wire,

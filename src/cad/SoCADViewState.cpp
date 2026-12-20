@@ -140,6 +140,7 @@ SoCADViewState::SoCADViewState(void)
         (Obol::CadMinimumPointProxyPixels));
     SO_NODE_ADD_FIELD(cameraMotionFrameReuse, (FALSE));
     SO_NODE_ADD_FIELD(softwareWireMode, (SOFTWARE_WIRE_INHERIT));
+    SO_NODE_ADD_FIELD(shadedEdgeColorScale, (1.0f));
 
     SO_NODE_DEFINE_ENUM_VALUE(DrawMode, SHADED);
     SO_NODE_DEFINE_ENUM_VALUE(DrawMode, WIREFRAME);
@@ -263,6 +264,11 @@ SoCADViewState::doAction(SoAction *action)
     if (!this->cameraMotionFrameReuse.isIgnored())
         viewState.cameraMotionFrameReuse =
             this->cameraMotionFrameReuse.getValue() != FALSE;
+    if (!this->shadedEdgeColorScale.isIgnored()) {
+        const float scale = this->shadedEdgeColorScale.getValue();
+        viewState.shadedEdgeColorScale = std::isfinite(scale) ?
+            std::max(0.0f, std::min(1.0f, scale)) : 1.0f;
+    }
 
     SoCADViewStateElement::set(state, viewState);
 }

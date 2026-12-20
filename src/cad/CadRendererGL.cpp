@@ -2666,6 +2666,26 @@ bool CadRendererGL::oitEnabledForContext() const
     return !caps_.isSoftwareRenderer && caps_.hasGl30;
 }
 
+float CadRendererGL::activeWireEdgeDarken() const
+{
+    const Obol::CadViewState &vs = activeViewState();
+    if (vs.drawMode != Obol::CadDrawMode::ShadedWithEdges)
+        return 0.0f;
+    const float scale = std::max(0.0f, std::min(1.0f, vs.shadedEdgeColorScale));
+    return 1.0f - scale;
+}
+
+void CadRendererGL::uploadWireEdgeDarken(
+    const SoGLContext *glue, GLuint program) const
+{
+    if (!glue || !program || !glue->glGetUniformLocationARB ||
+            !glue->glUniform1fARB)
+        return;
+    const GLint loc = glue->glGetUniformLocationARB(program, "u_edgeDarken");
+    if (loc >= 0)
+        glue->glUniform1fARB(loc, activeWireEdgeDarken());
+}
+
 template <typename DrawFn>
 bool CadRendererGL::renderShadedWithOit(
     const CadFramePlan& plan,
