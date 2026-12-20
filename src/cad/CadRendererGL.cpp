@@ -618,6 +618,11 @@ CadRendererGL::uploadAmbientLight(const SoGLContext* glue, GLuint program)
     if (oitLocation >= 0)
         glue->glUniform1iARB(
             oitLocation, static_cast<GLint>(this->activeOitPass_));
+    const GLint shininessLocation =
+        glue->glGetUniformLocationARB(program, "u_shininess");
+    if (shininessLocation >= 0 && glue->glUniform1fARB)
+        glue->glUniform1fARB(
+            shininessLocation, activeViewState().specularShininess);
 }
 
 void

@@ -119,6 +119,9 @@ struct CadViewState {
     /** RGB scale applied to wire edges in ShadedWithEdges mode (1.0 = part color,
      *  e.g. 0.22 = dark charcoal feature edges).  Alpha is preserved. */
     float shadedEdgeColorScale = 1.0f;
+    /** Blinn-Phong specular shininess exponent for shaded CAD passes
+     *  (0.0 = legacy OpenGL default flat specular step; >0 = Blinn-Phong). */
+    float specularShininess = 0.0f;
 
     bool operator==(const CadViewState& other) const noexcept
     {
@@ -132,7 +135,8 @@ struct CadViewState {
             pointProxyPixelThreshold == other.pointProxyPixelThreshold &&
             cameraMotionFrameReuse == other.cameraMotionFrameReuse &&
             softwareWireMode == other.softwareWireMode &&
-            shadedEdgeColorScale == other.shadedEdgeColorScale;
+            shadedEdgeColorScale == other.shadedEdgeColorScale &&
+            specularShininess == other.specularShininess;
     }
 
     bool operator!=(const CadViewState& other) const noexcept

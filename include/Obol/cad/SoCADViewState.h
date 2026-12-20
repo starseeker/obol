@@ -127,6 +127,7 @@ public:
     SoSFBool   cameraMotionFrameReuse;
     SoSFEnum   softwareWireMode;
     SoSFFloat  shadedEdgeColorScale;
+    SoSFFloat  specularShininess;
 
     virtual SbBool affectsState(void) const override;
     virtual void doAction(SoAction *action) override;
