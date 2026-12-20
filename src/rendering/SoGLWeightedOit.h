@@ -69,6 +69,7 @@ public:
     GLint blendSrc = GL_SRC_ALPHA;
     GLint blendDst = GL_ONE_MINUS_SRC_ALPHA;
     GLfloat clearColor[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    bool usedMsaa = false;
     bool active = false;
   };
 

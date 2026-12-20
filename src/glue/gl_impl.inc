@@ -2904,6 +2904,20 @@ w->glAreTexturesResident = (OBOL_PFNGLARETEXTURESRESIDENTPROC)PROC(w, glAreTextu
       (OBOL_PFNGLBINDFRAGDATALOCATIONPROC) PROC(w, glBindFragDataLocationEXT);
   }
 
+  /* Multisample renderbuffer storage (GL 3.0 / ARB_framebuffer_object / EXT_framebuffer_multisample). */
+  if (SoGLContext_glversion_matches_at_least(w, 3, 0, 0) ||
+      SoGLContext_glext_supported(w, "GL_ARB_framebuffer_object") ||
+      SoGLContext_glext_supported(w, "GL_EXT_framebuffer_multisample")) {
+    w->glRenderbufferStorageMultisample =
+      (OBOL_PFNGLRENDERBUFFERSTORAGEMULTISAMPLEPROC)
+      PROC(w, glRenderbufferStorageMultisample);
+    if (!w->glRenderbufferStorageMultisample) {
+      w->glRenderbufferStorageMultisample =
+        (OBOL_PFNGLRENDERBUFFERSTORAGEMULTISAMPLEPROC)
+        PROC(w, glRenderbufferStorageMultisampleEXT);
+    }
+  }
+
 }
 
 #undef PROC

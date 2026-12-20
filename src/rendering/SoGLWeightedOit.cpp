@@ -217,11 +217,18 @@ const char * const kFixedWboitTwoPassFS =
 struct ContextOitResources {
   GLint width = 0;
   GLint height = 0;
+  GLint msaaSamples = 0;
+  bool activeMsaa = false;
   GLuint fbo = 0;
   GLuint revealFbo = 0;
   GLuint accumTex = 0;
   GLuint revealTex = 0;
   GLuint depthRb = 0;
+  GLuint msaaFbo = 0;
+  GLuint msaaRevealFbo = 0;
+  GLuint msaaAccumRb = 0;
+  GLuint msaaRevealRb = 0;
+  GLuint msaaDepthRb = 0;
   GLuint quadVbo = 0;
   GLuint quadVao = 0;
   GLuint compositeProg = 0;
@@ -276,8 +283,32 @@ GLuint linkProgram(const SoGLContext * glue, GLuint vs, GLuint fs)
   return static_cast<GLuint>(prog);
 }
 
+void releaseMsaaResources(const SoGLContext * glue, ContextOitResources & res)
+{
+  if (glue) {
+    if (res.msaaFbo && glue->glDeleteFramebuffers)
+      glue->glDeleteFramebuffers(1, &res.msaaFbo);
+    if (res.msaaRevealFbo && glue->glDeleteFramebuffers)
+      glue->glDeleteFramebuffers(1, &res.msaaRevealFbo);
+    if (res.msaaAccumRb && glue->glDeleteRenderbuffers)
+      glue->glDeleteRenderbuffers(1, &res.msaaAccumRb);
+    if (res.msaaRevealRb && glue->glDeleteRenderbuffers)
+      glue->glDeleteRenderbuffers(1, &res.msaaRevealRb);
+    if (res.msaaDepthRb && glue->glDeleteRenderbuffers)
+      glue->glDeleteRenderbuffers(1, &res.msaaDepthRb);
+  }
+  res.msaaSamples = 0;
+  res.activeMsaa = false;
+  res.msaaFbo = 0;
+  res.msaaRevealFbo = 0;
+  res.msaaAccumRb = 0;
+  res.msaaRevealRb = 0;
+  res.msaaDepthRb = 0;
+}
+
 void releaseFboResources(const SoGLContext * glue, ContextOitResources & res)
 {
+  releaseMsaaResources(glue, res);
   if (glue) {
     if (res.fbo && glue->glDeleteFramebuffers)
       glue->glDeleteFramebuffers(1, &res.fbo);
@@ -496,6 +527,90 @@ bool ensureFbos(const SoGLContext * glue, ContextOitResources & res,
   return true;
 }
 
+bool ensureMsaaFbos(const SoGLContext * glue, ContextOitResources & res,
+                    GLint width, GLint height, GLint samples)
+{
+  if (samples <= 0 || !glue->glRenderbufferStorageMultisample ||
+      !glue->glBlitFramebuffer) {
+    return false;
+  }
+  if (res.msaaFbo != 0 && res.msaaRevealFbo != 0 &&
+      res.msaaSamples == samples &&
+      res.width == width && res.height == height) {
+    return true;
+  }
+  releaseMsaaResources(glue, res);
+
+  GLint savedFbo = 0;
+  glue->glGetIntegerv(GL_FRAMEBUFFER_BINDING_EXT, &savedFbo);
+  GLint stencilBits = 0;
+  glue->glGetIntegerv(GL_STENCIL_BITS, &stencilBits);
+
+  glue->glGenRenderbuffers(1, &res.msaaAccumRb);
+  glue->glBindRenderbuffer(GL_RENDERBUFFER_EXT, res.msaaAccumRb);
+  glue->glRenderbufferStorageMultisample(
+    GL_RENDERBUFFER_EXT, samples, GL_RGBA16F_ARB, width, height);
+
+  glue->glGenRenderbuffers(1, &res.msaaRevealRb);
+  glue->glBindRenderbuffer(GL_RENDERBUFFER_EXT, res.msaaRevealRb);
+  glue->glRenderbufferStorageMultisample(
+    GL_RENDERBUFFER_EXT, samples, GL_RGBA8, width, height);
+
+  glue->glGenRenderbuffers(1, &res.msaaDepthRb);
+  glue->glBindRenderbuffer(GL_RENDERBUFFER_EXT, res.msaaDepthRb);
+  while (glue->glGetError() != GL_NO_ERROR) {}
+  bool depthOk = false;
+  if (stencilBits > 0) {
+    glue->glRenderbufferStorageMultisample(
+      GL_RENDERBUFFER_EXT, samples, GL_DEPTH24_STENCIL8_EXT, width, height);
+    depthOk = (glue->glGetError() == GL_NO_ERROR);
+  }
+  if (!depthOk) {
+    glue->glRenderbufferStorageMultisample(
+      GL_RENDERBUFFER_EXT, samples, GL_DEPTH_COMPONENT24, width, height);
+    depthOk = (glue->glGetError() == GL_NO_ERROR);
+  }
+  if (!depthOk) {
+    glue->glRenderbufferStorageMultisample(
+      GL_RENDERBUFFER_EXT, samples, GL_DEPTH_COMPONENT, width, height);
+  }
+  glue->glBindRenderbuffer(GL_RENDERBUFFER_EXT, 0);
+
+  glue->glGenFramebuffers(1, &res.msaaFbo);
+  glue->glBindFramebuffer(GL_FRAMEBUFFER_EXT, res.msaaFbo);
+  glue->glFramebufferRenderbuffer(GL_FRAMEBUFFER_EXT, GL_COLOR_ATTACHMENT0_EXT,
+                                  GL_RENDERBUFFER_EXT, res.msaaAccumRb);
+  if (glue->glDrawBuffers != nullptr) {
+    glue->glFramebufferRenderbuffer(
+      GL_FRAMEBUFFER_EXT, GL_COLOR_ATTACHMENT1_EXT,
+      GL_RENDERBUFFER_EXT, res.msaaRevealRb);
+  }
+  glue->glFramebufferRenderbuffer(GL_FRAMEBUFFER_EXT, GL_DEPTH_ATTACHMENT_EXT,
+                                  GL_RENDERBUFFER_EXT, res.msaaDepthRb);
+  GLenum status = glue->glCheckFramebufferStatus(GL_FRAMEBUFFER_EXT);
+  if (status != GL_FRAMEBUFFER_COMPLETE_EXT) {
+    glue->glBindFramebuffer(GL_FRAMEBUFFER_EXT, static_cast<GLuint>(savedFbo));
+    releaseMsaaResources(glue, res);
+    return false;
+  }
+
+  glue->glGenFramebuffers(1, &res.msaaRevealFbo);
+  glue->glBindFramebuffer(GL_FRAMEBUFFER_EXT, res.msaaRevealFbo);
+  glue->glFramebufferRenderbuffer(GL_FRAMEBUFFER_EXT, GL_COLOR_ATTACHMENT0_EXT,
+                                  GL_RENDERBUFFER_EXT, res.msaaRevealRb);
+  glue->glFramebufferRenderbuffer(GL_FRAMEBUFFER_EXT, GL_DEPTH_ATTACHMENT_EXT,
+                                  GL_RENDERBUFFER_EXT, res.msaaDepthRb);
+  status = glue->glCheckFramebufferStatus(GL_FRAMEBUFFER_EXT);
+  glue->glBindFramebuffer(GL_FRAMEBUFFER_EXT, static_cast<GLuint>(savedFbo));
+  if (status != GL_FRAMEBUFFER_COMPLETE_EXT) {
+    releaseMsaaResources(glue, res);
+    return false;
+  }
+
+  res.msaaSamples = samples;
+  return true;
+}
+
 void restoreSavedState(const SoGLContext * glue,
                        SoGLWeightedOit::SavedState & saved)
 {
@@ -646,7 +761,17 @@ SoGLWeightedOit::beginSession(const SoGLContext * glue,
   ContextOitResources & res = getContextResources(glue->contextid);
   if (!ensureFbos(glue, res, width, height)) return false;
 
+  GLint srcSamples = 0;
+  if (glue->glRenderbufferStorageMultisample && glue->glBlitFramebuffer) {
+    glue->glGetIntegerv(GL_SAMPLES, &srcSamples);
+  }
+  const bool useMsaa =
+    (srcSamples > 0) && ensureMsaaFbos(glue, res, width, height, srcSamples);
+  res.activeMsaa = useMsaa;
+  const GLuint targetFbo = useMsaa ? res.msaaFbo : res.fbo;
+
   saved.hasBlit = (glue->glBlitFramebuffer != nullptr);
+  saved.usedMsaa = useMsaa;
   glue->glGetIntegerv(GL_FRAMEBUFFER_BINDING_EXT, &saved.drawFbo);
   if (saved.hasBlit) {
     glue->glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &saved.readFbo);
@@ -661,7 +786,7 @@ SoGLWeightedOit::beginSession(const SoGLContext * glue,
   saved.active = true;
 
   if (!copyOpaqueDepth) {
-    glue->glBindFramebuffer(GL_FRAMEBUFFER_EXT, res.fbo);
+    glue->glBindFramebuffer(GL_FRAMEBUFFER_EXT, targetFbo);
     glue->glViewport(0, 0, width, height);
     glue->glDisable(GL_SCISSOR_TEST);
     glue->glDepthMask(GL_TRUE);
@@ -672,19 +797,20 @@ SoGLWeightedOit::beginSession(const SoGLContext * glue,
       while (glue->glGetError() != GL_NO_ERROR) {}
       glue->glBindFramebuffer(GL_READ_FRAMEBUFFER,
                               static_cast<GLuint>(saved.drawFbo));
-      glue->glBindFramebuffer(GL_DRAW_FRAMEBUFFER, res.fbo);
+      glue->glBindFramebuffer(GL_DRAW_FRAMEBUFFER, targetFbo);
       glue->glBlitFramebuffer(
         viewport[0], viewport[1], viewport[0] + width, viewport[1] + height,
         0, 0, width, height, GL_DEPTH_BUFFER_BIT, GL_NEAREST);
       depthCopied = (glue->glGetError() == GL_NO_ERROR);
     }
-    if (!depthCopied) {
-      // Fallback for GL 2.0 / OSMesa or mismatched MSAA/depth formats.
+    if (!depthCopied && !useMsaa) {
+      // Fallback for GL 2.0 / OSMesa or mismatched depth formats.
       glue->glBindFramebuffer(GL_FRAMEBUFFER_EXT,
                               static_cast<GLuint>(saved.drawFbo));
-      depthCopied = copyDepthViaPixels(glue, res.fbo, viewport);
+      depthCopied = copyDepthViaPixels(glue, targetFbo, viewport);
     }
     if (!depthCopied) {
+      res.activeMsaa = false;
       restoreSavedState(glue, saved);
       return false;
     }
@@ -702,7 +828,8 @@ SoGLWeightedOit::beginSinglePass(const SoGLContext * glue)
 {
   std::lock_guard<std::mutex> lock(gOitMutex);
   ContextOitResources & res = getContextResources(glue->contextid);
-  glue->glBindFramebuffer(GL_FRAMEBUFFER_EXT, res.fbo);
+  glue->glBindFramebuffer(GL_FRAMEBUFFER_EXT,
+                          res.activeMsaa ? res.msaaFbo : res.fbo);
   const GLenum bufs[2] = {
     GL_COLOR_ATTACHMENT0_EXT,
     GL_COLOR_ATTACHMENT1_EXT
@@ -733,7 +860,8 @@ SoGLWeightedOit::beginAccumPass(const SoGLContext * glue)
 {
   std::lock_guard<std::mutex> lock(gOitMutex);
   ContextOitResources & res = getContextResources(glue->contextid);
-  glue->glBindFramebuffer(GL_FRAMEBUFFER_EXT, res.fbo);
+  glue->glBindFramebuffer(GL_FRAMEBUFFER_EXT,
+                          res.activeMsaa ? res.msaaFbo : res.fbo);
   if (glue->glDrawBuffers) {
     const GLenum b0 = GL_COLOR_ATTACHMENT0_EXT;
     glue->glDrawBuffers(1, &b0);
@@ -750,7 +878,8 @@ SoGLWeightedOit::beginRevealPass(const SoGLContext * glue)
 {
   std::lock_guard<std::mutex> lock(gOitMutex);
   ContextOitResources & res = getContextResources(glue->contextid);
-  glue->glBindFramebuffer(GL_FRAMEBUFFER_EXT, res.revealFbo);
+  glue->glBindFramebuffer(GL_FRAMEBUFFER_EXT,
+                          res.activeMsaa ? res.msaaRevealFbo : res.revealFbo);
   if (glue->glDrawBuffers) {
     const GLenum b0 = GL_COLOR_ATTACHMENT0_EXT;
     glue->glDrawBuffers(1, &b0);
@@ -839,6 +968,12 @@ SoGLWeightedOit::compositeAndEndSession(const SoGLContext * glue,
   GLuint revealTex = 0;
   GLuint quadVbo = 0;
   GLuint quadVao = 0;
+  GLuint fbo = 0;
+  GLuint revealFbo = 0;
+  GLuint msaaFbo = 0;
+  GLuint msaaRevealFbo = 0;
+  GLint width = 0;
+  GLint height = 0;
   {
     std::lock_guard<std::mutex> lock(gOitMutex);
     ContextOitResources & res = getContextResources(glue->contextid);
@@ -847,6 +982,33 @@ SoGLWeightedOit::compositeAndEndSession(const SoGLContext * glue,
     revealTex = res.revealTex;
     quadVbo = res.quadVbo;
     quadVao = res.quadVao;
+    fbo = res.fbo;
+    revealFbo = res.revealFbo;
+    msaaFbo = res.msaaFbo;
+    msaaRevealFbo = res.msaaRevealFbo;
+    width = res.width;
+    height = res.height;
+    res.activeMsaa = false;
+  }
+
+  if (saved.usedMsaa && msaaFbo && msaaRevealFbo && glue->glBlitFramebuffer) {
+    // Resolve multisampled accum and reveal renderbuffers into the single-
+    // sampled textures consumed by the composite shader.
+    const GLenum b0 = GL_COLOR_ATTACHMENT0_EXT;
+    glue->glDisable(GL_SCISSOR_TEST);
+    glue->glBindFramebuffer(GL_READ_FRAMEBUFFER, msaaFbo);
+    glue->glBindFramebuffer(GL_DRAW_FRAMEBUFFER, fbo);
+    if (glue->glReadBuffer) glue->glReadBuffer(GL_COLOR_ATTACHMENT0_EXT);
+    if (glue->glDrawBuffers) glue->glDrawBuffers(1, &b0);
+    glue->glBlitFramebuffer(0, 0, width, height, 0, 0, width, height,
+                            GL_COLOR_BUFFER_BIT, GL_NEAREST);
+
+    glue->glBindFramebuffer(GL_READ_FRAMEBUFFER, msaaRevealFbo);
+    glue->glBindFramebuffer(GL_DRAW_FRAMEBUFFER, revealFbo);
+    if (glue->glReadBuffer) glue->glReadBuffer(GL_COLOR_ATTACHMENT0_EXT);
+    if (glue->glDrawBuffers) glue->glDrawBuffers(1, &b0);
+    glue->glBlitFramebuffer(0, 0, width, height, 0, 0, width, height,
+                            GL_COLOR_BUFFER_BIT, GL_NEAREST);
   }
 
   if (compositeProg && accumTex && revealTex) {
@@ -936,5 +1098,10 @@ SoGLWeightedOit::compositeAndEndSession(const SoGLContext * glue,
 void
 SoGLWeightedOit::abortSession(const SoGLContext * glue, SavedState & saved)
 {
+  if (glue) {
+    std::lock_guard<std::mutex> lock(gOitMutex);
+    auto it = gOitContexts.find(glue->contextid);
+    if (it != gOitContexts.end()) it->second.activeMsaa = false;
+  }
   restoreSavedState(glue, saved);
 }

@@ -1030,6 +1030,9 @@ typedef void (APIENTRY * OBOL_PFNGLCLEARBUFFERFVPROC)(
     GLenum buffer, GLint drawbuffer, const GLfloat *value);
 typedef void (APIENTRY * OBOL_PFNGLBINDFRAGDATALOCATIONPROC)(
     GLuint program, GLuint color, const OBOL_GLchar *name);
+typedef void (APIENTRY * OBOL_PFNGLRENDERBUFFERSTORAGEMULTISAMPLEPROC)(
+    GLenum target, GLsizei samples, GLenum internalformat,
+    GLsizei width, GLsizei height);
 
 
 /* ********************************************************************** */
@@ -1687,6 +1690,7 @@ struct SoGLContext {
   OBOL_PFNGLBLITFRAMEBUFFERPROC glBlitFramebuffer;
   OBOL_PFNGLCLEARBUFFERFVPROC glClearBufferfv;
   OBOL_PFNGLBINDFRAGDATALOCATIONPROC glBindFragDataLocation;
+  OBOL_PFNGLRENDERBUFFERSTORAGEMULTISAMPLEPROC glRenderbufferStorageMultisample;
 
   char * versionstr;
   char * vendorstr;
