@@ -78,6 +78,18 @@ struct CadGLCaps {
     bool compatibilityProfile = false;
     /** Context is backed by a known CPU software rasterizer. */
     bool isSoftwareRenderer = false;
+    /** OpenGL 3.0 or newer context. */
+    bool hasGl30 = false;
+    /** Framebuffer objects (GL 3.0 / ARB_framebuffer_object / EXT_framebuffer_object). */
+    bool hasFbo = false;
+    /** Floating-point color textures (GL 3.0 / ARB_texture_float). */
+    bool hasTextureFloat = false;
+    /** Multiple render targets (GL 2.0 / ARB_draw_buffers). */
+    bool hasDrawBuffers = false;
+    /** Per-draw-buffer blend functions (GL 4.0 / ARB_draw_buffers_blend). */
+    bool hasDrawBuffersBlend = false;
+    /** Framebuffer blitting (GL 3.0 / ARB_framebuffer_object / EXT_framebuffer_blit). */
+    bool hasBlitFramebuffer = false;
     /**
      * True when GLSL vertex shaders actually execute during glDrawElements.
      * Some older software renderers (e.g. Mesa 7.x swrast) report
@@ -112,6 +124,22 @@ struct CadGLCaps {
     /** True when retained VBOs can be drawn without GLSL. */
     bool canUseFixedVbo() const {
         return hasVBO && hasFixedVertexArrays;
+    }
+
+    /** True when single-pass MRT weighted blended OIT is supported. */
+    bool canUseSinglePassOit() const {
+        return canUseVbo() && hasFbo && hasTextureFloat &&
+            hasDrawBuffers && hasDrawBuffersBlend;
+    }
+
+    /** True when two-pass weighted blended OIT is supported. */
+    bool canUseTwoPassOit() const {
+        return canUseVbo() && hasFbo && hasTextureFloat;
+    }
+
+    /** True when any weighted blended OIT path is supported. */
+    bool canUseOit() const {
+        return canUseSinglePassOit() || canUseTwoPassOit();
     }
 
     /** Detect capabilities from the given GL context. */

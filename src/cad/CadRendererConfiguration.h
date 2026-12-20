@@ -38,6 +38,12 @@ struct CadRendererConfiguration {
         };
 
         softwareGlsl = explicitlyEnabled("OBOL_CAD_SOFTWARE_GLSL");
+        if (const char *value = std::getenv("OBOL_CAD_OIT")) {
+            if (value[0] == '0')
+                oitMode = 0;
+            else if (value[0] != '\0')
+                oitMode = 1;
+        }
         lightDebug = explicitlyEnabled("OBOL_CAD_LIGHT_DEBUG");
         if (const char *value = std::getenv("OBOL_CAD_SHADER_DEBUG"))
             if (value[0] != '\0')
@@ -66,6 +72,8 @@ struct CadRendererConfiguration {
     }
 
     bool softwareGlsl = false;
+    /* Weighted Blended OIT policy: -1 = auto (GL 3.0+ hardware), 0 = off, 1 = force on. */
+    int oitMode = -1;
     bool lightDebug = false;
     std::string shaderDebug;
     bool renderTiming = false;

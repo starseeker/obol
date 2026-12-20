@@ -2852,6 +2852,58 @@ w->glAreTexturesResident = (OBOL_PFNGLARETEXTURESRESIDENTPROC)PROC(w, glAreTextu
       (OBOL_PFNGLCOPYBUFFERSUBDATAPROC) PROC(w, glCopyBufferSubData);
   }
 
+  /* Float texture support (GL 3.0 core or GL_ARB_texture_float). */
+  w->has_texture_float =
+    (SoGLContext_glversion_matches_at_least(w, 3, 0, 0) ||
+     SoGLContext_glext_supported(w, "GL_ARB_texture_float")) ? TRUE : FALSE;
+
+  /* Multiple render targets (GL 2.0 core or GL_ARB_draw_buffers). */
+  if (SoGLContext_glversion_matches_at_least(w, 2, 0, 0) ||
+      SoGLContext_glext_supported(w, "GL_ARB_draw_buffers")) {
+    w->glDrawBuffers =
+      (OBOL_PFNGLDRAWBUFFERSPROC) PROC(w, glDrawBuffers);
+    if (!w->glDrawBuffers) {
+      w->glDrawBuffers =
+        (OBOL_PFNGLDRAWBUFFERSPROC) PROC(w, glDrawBuffersARB);
+    }
+  }
+
+  /* Per-draw-buffer blend functions (GL 4.0 core or GL_ARB_draw_buffers_blend). */
+  if (SoGLContext_glversion_matches_at_least(w, 4, 0, 0) ||
+      SoGLContext_glext_supported(w, "GL_ARB_draw_buffers_blend")) {
+    w->glBlendFunci =
+      (OBOL_PFNGLBLENDFUNCIPROC) PROC(w, glBlendFunci);
+    if (!w->glBlendFunci) {
+      w->glBlendFunci =
+        (OBOL_PFNGLBLENDFUNCIPROC) PROC(w, glBlendFunciARB);
+    }
+  }
+
+  /* Framebuffer blit (GL 3.0 core, ARB_framebuffer_object, or EXT_framebuffer_blit). */
+  if (SoGLContext_glversion_matches_at_least(w, 3, 0, 0) ||
+      SoGLContext_glext_supported(w, "GL_ARB_framebuffer_object") ||
+      SoGLContext_glext_supported(w, "GL_EXT_framebuffer_blit")) {
+    w->glBlitFramebuffer =
+      (OBOL_PFNGLBLITFRAMEBUFFERPROC) PROC(w, glBlitFramebuffer);
+    if (!w->glBlitFramebuffer) {
+      w->glBlitFramebuffer =
+        (OBOL_PFNGLBLITFRAMEBUFFERPROC) PROC(w, glBlitFramebufferEXT);
+    }
+  }
+
+  /* Per-buffer clear and fragment output binding (GL 3.0 core). */
+  if (SoGLContext_glversion_matches_at_least(w, 3, 0, 0)) {
+    w->glClearBufferfv =
+      (OBOL_PFNGLCLEARBUFFERFVPROC) PROC(w, glClearBufferfv);
+    w->glBindFragDataLocation =
+      (OBOL_PFNGLBINDFRAGDATALOCATIONPROC) PROC(w, glBindFragDataLocation);
+  }
+  if (!w->glBindFragDataLocation &&
+      SoGLContext_glext_supported(w, "GL_EXT_gpu_shader4")) {
+    w->glBindFragDataLocation =
+      (OBOL_PFNGLBINDFRAGDATALOCATIONPROC) PROC(w, glBindFragDataLocationEXT);
+  }
+
 }
 
 #undef PROC

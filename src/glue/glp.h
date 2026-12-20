@@ -1012,6 +1012,25 @@ typedef void (APIENTRY * OBOL_PFNGLCOPYBUFFERSUBDATAPROC)(
     GLenum readtarget, GLenum writetarget, intptr_t readoffset,
     intptr_t writeoffset, intptr_t size);
 
+/* Order-independent transparency (WBOIT) helpers:
+ * glDrawBuffers (GL 2.0 / ARB_draw_buffers),
+ * glBlendFunci (GL 4.0 / ARB_draw_buffers_blend),
+ * glBlitFramebuffer (GL 3.0 / ARB_framebuffer_object / EXT_framebuffer_blit),
+ * glClearBufferfv (GL 3.0),
+ * glBindFragDataLocation (GL 3.0 / EXT_gpu_shader4). */
+typedef void (APIENTRY * OBOL_PFNGLDRAWBUFFERSPROC)(
+    GLsizei n, const GLenum *bufs);
+typedef void (APIENTRY * OBOL_PFNGLBLENDFUNCIPROC)(
+    GLuint buf, GLenum src, GLenum dst);
+typedef void (APIENTRY * OBOL_PFNGLBLITFRAMEBUFFERPROC)(
+    GLint srcX0, GLint srcY0, GLint srcX1, GLint srcY1,
+    GLint dstX0, GLint dstY0, GLint dstX1, GLint dstY1,
+    GLbitfield mask, GLenum filter);
+typedef void (APIENTRY * OBOL_PFNGLCLEARBUFFERFVPROC)(
+    GLenum buffer, GLint drawbuffer, const GLfloat *value);
+typedef void (APIENTRY * OBOL_PFNGLBINDFRAGDATALOCATIONPROC)(
+    GLuint program, GLuint color, const OBOL_GLchar *name);
+
 
 /* ********************************************************************** */
 
@@ -1662,6 +1681,13 @@ struct SoGLContext {
   OBOL_PFNGLMULTIDRAWELEMENTSINDIRECTPROC glMultiDrawElementsIndirect;
   OBOL_PFNGLCOPYBUFFERSUBDATAPROC glCopyBufferSubData;
 
+  /* MRT, per-draw-buffer blend, FBO blit, and fragment output binding. */
+  OBOL_PFNGLDRAWBUFFERSPROC glDrawBuffers;
+  OBOL_PFNGLBLENDFUNCIPROC glBlendFunci;
+  OBOL_PFNGLBLITFRAMEBUFFERPROC glBlitFramebuffer;
+  OBOL_PFNGLCLEARBUFFERFVPROC glClearBufferfv;
+  OBOL_PFNGLBINDFRAGDATALOCATIONPROC glBindFragDataLocation;
+
   char * versionstr;
   char * vendorstr;
   SbBool vendor_is_SGI;
@@ -1692,6 +1718,7 @@ struct SoGLContext {
   SbBool has_arb_vertex_shader;
   SbBool has_texture_env_combine;
   SbBool has_fbo;
+  SbBool has_texture_float;
 
   SbBool vbo_in_displaylist_ok;
   SbBool non_power_of_two_textures;

@@ -5734,3 +5734,125 @@ TEST_F(CadSubpixelProxyContracts, FilledAreasSurviveModesAndReplacement)
         }
     }
 }
+
+TEST_F(CadSubpixelProxyContracts,
+       WeightedBlendedOitIsOrderIndependentAndRespectsOpaqueDepth)
+{
+    const char *previousOit = std::getenv("OBOL_CAD_OIT");
+    const std::string savedOit = previousOit ? previousOit : "";
+    const bool hadOit = previousOit != nullptr;
+    const auto restore = [&](int *) {
+        if (hadOit) setTestEnvironment("OBOL_CAD_OIT", savedOit.c_str(), 1);
+        else unsetTestEnvironment("OBOL_CAD_OIT");
+    };
+    int unused = 0;
+    const std::unique_ptr<int, decltype(restore)> environment(&unused, restore);
+    setTestEnvironment("OBOL_CAD_OIT", "1", 1);
+
+    const auto makeQuadPart = []() {
+        Obol::PartGeometryBuilder builder;
+        Obol::TriMesh mesh;
+        mesh.positions = {
+            SbVec3f(-0.8f, -0.8f, 0.0f),
+            SbVec3f( 0.8f, -0.8f, 0.0f),
+            SbVec3f( 0.8f,  0.8f, 0.0f),
+            SbVec3f(-0.8f,  0.8f, 0.0f),
+        };
+        mesh.normals = {
+            SbVec3f(0.0f, 0.0f, 1.0f),
+            SbVec3f(0.0f, 0.0f, 1.0f),
+            SbVec3f(0.0f, 0.0f, 1.0f),
+            SbVec3f(0.0f, 0.0f, 1.0f),
+        };
+        mesh.indices = {0, 1, 2, 0, 2, 3};
+        mesh.bounds = SbBox3f(SbVec3f(-0.8f, -0.8f, -0.01f),
+                              SbVec3f( 0.8f,  0.8f,  0.01f));
+        builder.shaded = mesh;
+        return builder;
+    };
+
+    const auto renderCenterPixel = [&](bool reverseOrder, bool includeOpaqueMid)
+            -> std::array<unsigned char, 3> {
+        auto *root = new SoSeparator;
+        root->ref();
+        const auto release = [](SoSeparator *node) { node->unref(); };
+        const std::unique_ptr<SoSeparator, decltype(release)> owner(
+            root, release);
+        auto *camera = new SoOrthographicCamera;
+        camera->position = SbVec3f(0, 0, 10);
+        camera->nearDistance = 1.0f;
+        camera->farDistance = 30.0f;
+        camera->height = 2.0f;
+        root->addChild(camera);
+        auto *light = new SoDirectionalLight;
+        light->direction = SbVec3f(0.0f, 0.0f, -1.0f);
+        root->addChild(light);
+        auto *view = cadViewState(root);
+        view->drawMode = SoCADViewState::SHADED;
+        auto *assembly = new SoCADAssembly;
+        root->addChild(assembly);
+
+        const Obol::PartId quadPart = Obol::CadIdBuilder::partId("oit-quad");
+        EXPECT_TRUE(admitAndUpsertPart(assembly, quadPart, makeQuadPart()));
+
+        Obol::InstanceRecord frontRed;
+        frontRed.part = quadPart;
+        frontRed.localToRoot.setTranslate(SbVec3f(0.0f, 0.0f, 1.0f));
+        frontRed.style.useGeometryColor = false;
+        frontRed.style.hasColorOverride = true;
+        frontRed.style.color = SbColor4f(1.0f, 0.0f, 0.0f, 0.5f);
+
+        Obol::InstanceRecord backBlue;
+        backBlue.part = quadPart;
+        backBlue.localToRoot.setTranslate(SbVec3f(0.0f, 0.0f, -2.0f));
+        backBlue.style.useGeometryColor = false;
+        backBlue.style.hasColorOverride = true;
+        backBlue.style.color = SbColor4f(0.0f, 0.0f, 1.0f, 0.5f);
+
+        std::vector<Obol::InstanceUpdate> upserts;
+        if (!reverseOrder) {
+            upserts.push_back({Obol::CadIdBuilder::instanceId("a-front"), frontRed});
+            upserts.push_back({Obol::CadIdBuilder::instanceId("b-back"), backBlue});
+        } else {
+            upserts.push_back({Obol::CadIdBuilder::instanceId("a-back"), backBlue});
+            upserts.push_back({Obol::CadIdBuilder::instanceId("b-front"), frontRed});
+        }
+        if (includeOpaqueMid) {
+            Obol::InstanceRecord midGreen;
+            midGreen.part = quadPart;
+            midGreen.localToRoot.setTranslate(SbVec3f(0.0f, 0.0f, 0.0f));
+            midGreen.style.useGeometryColor = false;
+            midGreen.style.hasColorOverride = true;
+            midGreen.style.color = SbColor4f(0.0f, 1.0f, 0.0f, 1.0f);
+            upserts.push_back({Obol::CadIdBuilder::instanceId("c-opaque"), midGreen});
+        }
+        EXPECT_TRUE(assembly->upsertInstances(upserts));
+
+        constexpr short imageSize = 64;
+        SoOffscreenRenderer renderer(SbViewportRegion(imageSize, imageSize));
+        renderer.setBackgroundColor(SbColor(0.0f, 0.0f, 0.0f));
+        EXPECT_TRUE(render(renderer, root));
+        const unsigned char *buf = renderer.getBuffer();
+        const size_t idx =
+            (size_t(imageSize / 2) * imageSize + (imageSize / 2)) * 3;
+        return {buf[idx], buf[idx + 1], buf[idx + 2]};
+    };
+
+    const auto orderAB = renderCenterPixel(false, false);
+    const auto orderBA = renderCenterPixel(true, false);
+    // Order independence: both submission orders produce the same pixel.
+    EXPECT_NEAR(orderAB[0], orderBA[0], 2);
+    EXPECT_NEAR(orderAB[1], orderBA[1], 2);
+    EXPECT_NEAR(orderAB[2], orderBA[2], 2);
+    // Depth weighting: both layers contribute, and nearer red dominates back blue.
+    EXPECT_GT(orderAB[0], 40);
+    EXPECT_GT(orderAB[2], 15);
+    EXPECT_GT(orderAB[0], orderAB[2]);
+
+    // Mixed opaque + transparent: opaque green at z=0 occludes back blue at z=-2
+    // while front red at z=1 still blends over opaque green.
+    const auto mixed = renderCenterPixel(false, true);
+    EXPECT_GT(mixed[0], 40);
+    EXPECT_GT(mixed[1], 40);
+    EXPECT_LT(mixed[2], 10);
+}

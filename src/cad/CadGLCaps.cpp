@@ -88,6 +88,22 @@ CadGLCaps CadGLCaps::detect(const SoGLContext * glue)
     caps.hasMultiDrawIndirect =
         (glue->glMultiDrawElementsIndirect != nullptr);
     caps.hasCopyBuffer = (glue->glCopyBufferSubData != nullptr);
+    caps.hasGl30 = SoGLContext_glversion_matches_at_least(glue, 3, 0, 0) != 0;
+    caps.hasFbo = (glue->has_fbo != 0 &&
+                   glue->glGenFramebuffers != nullptr &&
+                   glue->glBindFramebuffer != nullptr &&
+                   glue->glDeleteFramebuffers != nullptr &&
+                   glue->glFramebufferTexture2D != nullptr &&
+                   glue->glFramebufferRenderbuffer != nullptr &&
+                   glue->glCheckFramebufferStatus != nullptr &&
+                   glue->glGenRenderbuffers != nullptr &&
+                   glue->glBindRenderbuffer != nullptr &&
+                   glue->glRenderbufferStorage != nullptr &&
+                   glue->glDeleteRenderbuffers != nullptr);
+    caps.hasTextureFloat = (glue->has_texture_float != 0);
+    caps.hasDrawBuffers = (glue->glDrawBuffers != nullptr);
+    caps.hasDrawBuffersBlend = (glue->glBlendFunci != nullptr);
+    caps.hasBlitFramebuffer = (glue->glBlitFramebuffer != nullptr);
 
     const char *versionString = reinterpret_cast<const char *>(
         glue->glGetString ? glue->glGetString(GL_VERSION) : nullptr);

@@ -97,6 +97,12 @@ GLuint CadRendererGL::linkProgram(const SoGLContext* glue, GLuint vs, GLuint fs)
             reinterpret_cast<OBOL_GLchar*>(
                 const_cast<char*>("a_instNormalTransform")));
     }
+    if (glue->glBindFragDataLocation) {
+        glue->glBindFragDataLocation(
+            prog, 0, reinterpret_cast<const OBOL_GLchar*>("fragColor"));
+        glue->glBindFragDataLocation(
+            prog, 1, reinterpret_cast<const OBOL_GLchar*>("fragReveal"));
+    }
 
     glue->glLinkProgramARB(prog);
 
@@ -358,6 +364,19 @@ bool CadRendererGL::compileAllShaders(const SoGLContext* glue)
             glue, GL_FRAGMENT_SHADER_ARB, kShadedIndirectFS2);
         if (vs && fs)
             shaders_.shadedIndirect = linkProgram(glue, vs, fs);
+        if (vs) glue->glDeleteObjectARB(vs);
+        if (fs) glue->glDeleteObjectARB(fs);
+    }
+    if (caps_.canUseOit()) {
+        const bool useGlsl140 = caps_.hasGl30 && caps_.hasVAO;
+        GLuint vs = compileShader(
+            glue, GL_VERTEX_SHADER_ARB,
+            useGlsl140 ? kOitCompositeVS2 : kOitCompositeVS1);
+        GLuint fs = compileShader(
+            glue, GL_FRAGMENT_SHADER_ARB,
+            useGlsl140 ? kOitCompositeFS2 : kOitCompositeFS1);
+        if (vs && fs)
+            shaders_.oitComposite = linkProgram(glue, vs, fs);
         if (vs) glue->glDeleteObjectARB(vs);
         if (fs) glue->glDeleteObjectARB(fs);
     }

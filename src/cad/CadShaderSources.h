@@ -55,6 +55,11 @@ extern const char * const kShadedFS2;
 extern const char * const kShadedIndirectVS2;
 extern const char * const kShadedIndirectFS2;
 
+extern const char * const kOitCompositeVS1;
+extern const char * const kOitCompositeFS1;
+extern const char * const kOitCompositeVS2;
+extern const char * const kOitCompositeFS2;
+
 } // namespace internal
 } // namespace Obol
 

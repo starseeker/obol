@@ -441,9 +441,46 @@ private:
         GLuint shadedInst = 0; ///< Shaded-pass shader (instanced Phong)
         GLuint shadedPopInst = 0; ///< Shaded PoP shader (instanced by level)
         GLuint shadedIndirect = 0; ///< Cross-part retained atlas shader
+        GLuint oitComposite = 0; ///< Fullscreen weighted blended OIT composite
     };
     ShaderPrograms shaders_;
     uint32_t shadersContextId_ = 0;
+
+    enum class CadOitPass : int {
+        None = 0,
+        OpaqueOnly = 1,
+        SinglePassMrt = 2,
+        AccumOnly = 3,
+        RevealOnly = 4
+    };
+    CadOitPass activeOitPass_ = CadOitPass::None;
+
+    struct OitResources {
+        uint32_t contextId = 0;
+        GLint width = 0;
+        GLint height = 0;
+        GLuint fbo = 0;
+        GLuint revealFbo = 0;
+        GLuint accumTex = 0;
+        GLuint revealTex = 0;
+        GLuint depthRb = 0;
+        GLuint quadVbo = 0;
+        GLuint quadVao = 0;
+        bool failed = false;
+    };
+    OitResources oit_;
+
+    bool oitEnabledForContext() const;
+    bool ensureOitResources(const SoGLContext *glue, GLint width, GLint height);
+    void releaseOitResources(const SoGLContext *glue);
+    void compositeOitBuffers(const SoGLContext *glue,
+                             const GLint viewport[4],
+                             GLboolean scissorWasEnabled);
+    template <typename DrawFn>
+    bool renderShadedWithOit(const CadFramePlan& plan,
+                             const SoGLContext* glue,
+                             bool singlePassCapable,
+                             DrawFn&& drawShaded);
 
     static void contextDestroyed(uint32_t contextId, void *closure);
     void releaseContext(uint32_t contextId, const SoGLContext *glue);
