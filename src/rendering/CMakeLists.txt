@@ -5,6 +5,7 @@ set(OBOL_RENDERING_FILES
 	SoGLDriverDatabase.cpp
 	SoGLImage.cpp
 	SoGLCubeMapImage.cpp
+	SoGLWeightedOit.cpp
 	SoRenderManager.cpp
 	SoRenderManagerP.cpp
 	SoOffscreenRenderer.cpp

@@ -77,6 +77,7 @@
 #include <Inventor/elements/SoContextManagerElement.h>
 #include <Inventor/elements/SoGLLazyElement.h>
 #include <Inventor/elements/SoLightElement.h>
+#include <Inventor/elements/SoShapeStyleElement.h>
 #include <Inventor/elements/SoEnvironmentElement.h>
 #include <Inventor/elements/SoClipPlaneElement.h>
 #include <Inventor/elements/SoShapeHintsElement.h>
@@ -2073,10 +2074,31 @@ SoCADAssembly::GLRender(SoGLRenderAction* action)
     const GLboolean light0Enabled = glue->glIsEnabled(GL_LIGHT0);
     const bool hasTransparency =
         impl_->cachedPlan_.hasVisibleTransparency();
+    const bool actionWboitEnabled =
+        SoShapeStyleElement::getTransparencyType(state) ==
+            SoGLRenderAction::WEIGHTED_BLENDED_OIT &&
+        !fixedFunctionClipPlanes &&
+        drawMode != Obol::CadDrawMode::HiddenLine &&
+        !impl_->cachedPlan_.shadedItems.empty();
+    const bool actionWboitActivePass = action->getWeightedOitPass() != 0;
+    if (actionWboitEnabled && hasTransparency && !action->isRenderingTranspPaths()) {
+        // Register this assembly in SoGLRenderAction's shared WBOIT pass so
+        // its transparent geometry composites together with standard Inventor
+        // transparent shapes.  If the assembly has no opaque geometry, skip
+        // the opaque pass entirely.
+        action->handleTransparency(TRUE);
+        if (impl_->cachedPlan_.allVisibleTransparent()) {
+            return;
+        }
+    }
+    const bool activateBlendGuard =
+        hasTransparency && !actionWboitActivePass &&
+        !(actionWboitEnabled && !action->isRenderingTranspPaths());
     const bool disableDepthWrite =
+        activateBlendGuard &&
         impl_->cachedPlan_.allVisibleTransparent() &&
         drawMode != Obol::CadDrawMode::HiddenLine;
-    CadBlendStateGuard blendState(glue, hasTransparency, disableDepthWrite);
+    CadBlendStateGuard blendState(glue, activateBlendGuard, disableDepthWrite);
 
     Obol::internal::cadAdvanceIdentity(impl_->renderExecutionSerial_);
 

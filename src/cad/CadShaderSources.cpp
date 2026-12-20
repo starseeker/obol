@@ -770,49 +770,6 @@ const char * const kShadedIndirectFS2 =
     "    }\n"
     "}\n";
 
-const char * const kOitCompositeVS1 =
-    "attribute vec3 a_pos;\n"
-    "varying vec2 v_uv;\n"
-    "void main() {\n"
-    "    v_uv = a_pos.xy * 0.5 + vec2(0.5);\n"
-    "    gl_Position = vec4(a_pos.xy, 0.0, 1.0);\n"
-    "}\n";
-
-const char * const kOitCompositeFS1 =
-    "uniform sampler2D u_accum;\n"
-    "uniform sampler2D u_reveal;\n"
-    "varying vec2 v_uv;\n"
-    "void main() {\n"
-    "    float reveal = texture2D(u_reveal, v_uv).r;\n"
-    "    if (reveal >= 0.9999) discard;\n"
-    "    vec4 accum = texture2D(u_accum, v_uv);\n"
-    "    vec3 avg = accum.rgb / max(accum.a, 1.0e-4);\n"
-    "    gl_FragColor = vec4(avg, 1.0 - reveal);\n"
-    "}\n";
-
-const char * const kOitCompositeVS2 =
-    "#version 140\n"
-    "in vec3 a_pos;\n"
-    "out vec2 v_uv;\n"
-    "void main() {\n"
-    "    v_uv = a_pos.xy * 0.5 + vec2(0.5);\n"
-    "    gl_Position = vec4(a_pos.xy, 0.0, 1.0);\n"
-    "}\n";
-
-const char * const kOitCompositeFS2 =
-    "#version 140\n"
-    "uniform sampler2D u_accum;\n"
-    "uniform sampler2D u_reveal;\n"
-    "in vec2 v_uv;\n"
-    "out vec4 fragColor;\n"
-    "void main() {\n"
-    "    float reveal = texture(u_reveal, v_uv).r;\n"
-    "    if (reveal >= 0.9999) discard;\n"
-    "    vec4 accum = texture(u_accum, v_uv);\n"
-    "    vec3 avg = accum.rgb / max(accum.a, 1.0e-4);\n"
-    "    fragColor = vec4(avg, 1.0 - reveal);\n"
-    "}\n";
-
 
 } // namespace internal
 } // namespace Obol

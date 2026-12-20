@@ -367,19 +367,6 @@ bool CadRendererGL::compileAllShaders(const SoGLContext* glue)
         if (vs) glue->glDeleteObjectARB(vs);
         if (fs) glue->glDeleteObjectARB(fs);
     }
-    if (caps_.canUseOit()) {
-        const bool useGlsl140 = caps_.hasGl30 && caps_.hasVAO;
-        GLuint vs = compileShader(
-            glue, GL_VERTEX_SHADER_ARB,
-            useGlsl140 ? kOitCompositeVS2 : kOitCompositeVS1);
-        GLuint fs = compileShader(
-            glue, GL_FRAGMENT_SHADER_ARB,
-            useGlsl140 ? kOitCompositeFS2 : kOitCompositeFS1);
-        if (vs && fs)
-            shaders_.oitComposite = linkProgram(glue, vs, fs);
-        if (vs) glue->glDeleteObjectARB(vs);
-        if (fs) glue->glDeleteObjectARB(fs);
-    }
 
     return true;
 }

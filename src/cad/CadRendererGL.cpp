@@ -45,6 +45,8 @@
 #include <Inventor/system/gl.h>
 #include <Inventor/SbVec3f.h>
 #include <Inventor/actions/SoGLRenderAction.h>
+#include <Inventor/elements/SoShapeStyleElement.h>
+#include "rendering/SoGLWeightedOit.h"
 #include "glue/glp.h"
 
 #include <cstring>
@@ -466,7 +468,6 @@ struct SharedCadShaders {
     GLuint shadedInst = 0;
     GLuint shadedPopInst = 0;
     GLuint shadedIndirect = 0;
-    GLuint oitComposite = 0;
 };
 
 std::mutex sharedCadShadersMutex;
@@ -509,8 +510,6 @@ releaseSharedCadShaders(uint32_t contextId, void *)
             glue->glDeleteObjectARB(programs.shadedPopInst);
         if (programs.shadedIndirect)
             glue->glDeleteObjectARB(programs.shadedIndirect);
-        if (programs.oitComposite)
-            glue->glDeleteObjectARB(programs.oitComposite);
     }
     sharedCadShaders.erase(found);
 }
@@ -912,8 +911,6 @@ CadRendererGL::releaseContext(uint32_t contextId, const SoGLContext *glue)
     std::lock_guard<std::recursive_mutex> resourceLock(resourceMutex_);
     if (indirectPrepared_.contextId == contextId)
         indirectPrepared_.valid = false;
-    if (oit_.contextId == contextId)
-        releaseOitResources(glue);
     const auto found = gpuResources_.find(contextId);
     if (found == gpuResources_.end()) return;
     if (gpuRes_ == found->second.get()) {
@@ -939,7 +936,8 @@ bool CadRendererGL::ensureReady(const SoGLContext* glue)
         gpuContextId_ = glue->contextid;
     }
 
-    if (!capsDetected_ || shadersContextId_ != glue->contextid) {
+    if (!capsDetected_ || shadersContextId_ != glue->contextid ||
+            (activeOitPass_ != CadOitPass::None && !shaders_.shaded)) {
         std::call_once(sharedCadShadersCallbackOnce, []() {
             SoContextHandler::addContextDestructionCallback(
                 releaseSharedCadShaders, nullptr);
@@ -968,7 +966,32 @@ bool CadRendererGL::ensureReady(const SoGLContext* glue)
             shaders_.shadedInst = found->second.shadedInst;
             shaders_.shadedPopInst = found->second.shadedPopInst;
             shaders_.shadedIndirect = found->second.shadedIndirect;
-            shaders_.oitComposite = found->second.oitComposite;
+            // If shaders were skipped on initial software-context setup,
+            // lazily compile them now when an OIT pass requires GLSL.
+            if (!shaders_.shaded && caps_.hasShaderObjects &&
+                    (softwareGlslRequested() ||
+                     (configuration_ && configuration_->oitMode > 0))) {
+                compileAllShaders(glue);
+                found->second.wire = shaders_.wire;
+                found->second.wirePop = shaders_.wirePop;
+                found->second.proxyPoint = shaders_.proxyPoint;
+                found->second.proxyShaded = shaders_.proxyShaded;
+                found->second.shaded = shaders_.shaded;
+                found->second.shadedPop = shaders_.shadedPop;
+                found->second.shadedDirectionalNorm =
+                    shaders_.shadedDirectionalNorm;
+                found->second.shadedDirectionalFace =
+                    shaders_.shadedDirectionalFace;
+                found->second.shadedPopDirectionalNorm =
+                    shaders_.shadedPopDirectionalNorm;
+                found->second.shadedPopDirectionalFace =
+                    shaders_.shadedPopDirectionalFace;
+                found->second.wireInst = shaders_.wireInst;
+                found->second.wirePopInst = shaders_.wirePopInst;
+                found->second.shadedInst = shaders_.shadedInst;
+                found->second.shadedPopInst = shaders_.shadedPopInst;
+                found->second.shadedIndirect = shaders_.shadedIndirect;
+            }
         } else {
             caps_ = CadGLCaps::detect(glue);
             shaders_ = ShaderPrograms();
@@ -1002,7 +1025,6 @@ bool CadRendererGL::ensureReady(const SoGLContext* glue)
             programs.shadedInst = shaders_.shadedInst;
             programs.shadedPopInst = shaders_.shadedPopInst;
             programs.shadedIndirect = shaders_.shadedIndirect;
-            programs.oitComposite = shaders_.oitComposite;
             sharedCadShaders.emplace(glue->contextid, programs);
         }
         capsDetected_ = true;
@@ -2632,49 +2654,9 @@ void CadRendererGL::completeDirectSoftwareWireFrame(
 // Weighted Blended Order-Independent Transparency (WBOIT)
 // ---------------------------------------------------------------------------
 
-#ifndef GL_FRAMEBUFFER_EXT
-#define GL_FRAMEBUFFER_EXT 0x8D40
-#endif
-#ifndef GL_RENDERBUFFER_EXT
-#define GL_RENDERBUFFER_EXT 0x8D41
-#endif
-#ifndef GL_COLOR_ATTACHMENT0_EXT
-#define GL_COLOR_ATTACHMENT0_EXT 0x8CE0
-#endif
-#ifndef GL_COLOR_ATTACHMENT1_EXT
-#define GL_COLOR_ATTACHMENT1_EXT 0x8CE1
-#endif
-#ifndef GL_DEPTH_ATTACHMENT_EXT
-#define GL_DEPTH_ATTACHMENT_EXT 0x8D00
-#endif
-#ifndef GL_FRAMEBUFFER_COMPLETE_EXT
-#define GL_FRAMEBUFFER_COMPLETE_EXT 0x8CD5
-#endif
-#ifndef GL_FRAMEBUFFER_BINDING_EXT
-#define GL_FRAMEBUFFER_BINDING_EXT 0x8CA6
-#endif
-#ifndef GL_READ_FRAMEBUFFER
-#define GL_READ_FRAMEBUFFER 0x8CA8
-#endif
-#ifndef GL_DRAW_FRAMEBUFFER
-#define GL_DRAW_FRAMEBUFFER 0x8CA9
-#endif
-#ifndef GL_READ_FRAMEBUFFER_BINDING
-#define GL_READ_FRAMEBUFFER_BINDING 0x8CAA
-#endif
-#ifndef GL_RGBA16F_ARB
-#define GL_RGBA16F_ARB 0x881A
-#endif
-#ifndef GL_DEPTH_COMPONENT24
-#define GL_DEPTH_COMPONENT24 0x81A6
-#endif
-#ifndef GL_CLAMP_TO_EDGE
-#define GL_CLAMP_TO_EDGE 0x812F
-#endif
-
 bool CadRendererGL::oitEnabledForContext() const
 {
-    if (!caps_.canUseOit() || !shaders_.oitComposite || oit_.failed)
+    if (!caps_.canUseOit())
         return false;
     const int mode = configuration_ ? configuration_->oitMode : -1;
     if (mode == 0)
@@ -2684,230 +2666,6 @@ bool CadRendererGL::oitEnabledForContext() const
     return !caps_.isSoftwareRenderer && caps_.hasGl30;
 }
 
-void CadRendererGL::releaseOitResources(const SoGLContext *glue)
-{
-    if (glue && oit_.contextId == glue->contextid) {
-        if (oit_.fbo && glue->glDeleteFramebuffers)
-            glue->glDeleteFramebuffers(1, &oit_.fbo);
-        if (oit_.revealFbo && glue->glDeleteFramebuffers)
-            glue->glDeleteFramebuffers(1, &oit_.revealFbo);
-        if (oit_.accumTex && glue->glDeleteTextures)
-            glue->glDeleteTextures(1, &oit_.accumTex);
-        if (oit_.revealTex && glue->glDeleteTextures)
-            glue->glDeleteTextures(1, &oit_.revealTex);
-        if (oit_.depthRb && glue->glDeleteRenderbuffers)
-            glue->glDeleteRenderbuffers(1, &oit_.depthRb);
-        if (oit_.quadVbo && glue->glDeleteBuffers)
-            glue->glDeleteBuffers(1, &oit_.quadVbo);
-        if (oit_.quadVao && glue->glDeleteVertexArrays)
-            glue->glDeleteVertexArrays(1, &oit_.quadVao);
-    }
-    oit_ = OitResources();
-}
-
-bool CadRendererGL::ensureOitResources(
-    const SoGLContext *glue, GLint width, GLint height)
-{
-    if (!glue || width <= 0 || height <= 0 || oit_.failed)
-        return false;
-    if (oit_.contextId == glue->contextid &&
-            oit_.width == width && oit_.height == height &&
-            oit_.fbo != 0 && oit_.accumTex != 0 && oit_.revealTex != 0)
-        return true;
-
-    if (oit_.contextId == glue->contextid)
-        releaseOitResources(glue);
-    else
-        oit_ = OitResources();
-
-    GLint savedFbo = 0;
-    GLint savedTex = 0;
-    GLint savedArrayBuf = 0;
-    GLint savedVao = 0;
-    glue->glGetIntegerv(GL_FRAMEBUFFER_BINDING_EXT, &savedFbo);
-    glue->glGetIntegerv(GL_TEXTURE_BINDING_2D, &savedTex);
-    if (caps_.hasVBO)
-        glue->glGetIntegerv(GL_ARRAY_BUFFER_BINDING, &savedArrayBuf);
-    if (caps_.hasVAO && glue->glBindVertexArray)
-        glue->glGetIntegerv(GL_VERTEX_ARRAY_BINDING, &savedVao);
-
-    const auto restoreBindings = [&]() {
-        glue->glBindFramebuffer(GL_FRAMEBUFFER_EXT,
-                                static_cast<GLuint>(savedFbo));
-        glue->glBindTexture(GL_TEXTURE_2D, static_cast<GLuint>(savedTex));
-        if (caps_.hasVBO)
-            glue->glBindBuffer(GL_ARRAY_BUFFER,
-                               static_cast<GLuint>(savedArrayBuf));
-        if (caps_.hasVAO && glue->glBindVertexArray)
-            glue->glBindVertexArray(static_cast<GLuint>(savedVao));
-    };
-
-    oit_.contextId = glue->contextid;
-    oit_.width = width;
-    oit_.height = height;
-
-    glue->glGenTextures(1, &oit_.accumTex);
-    glue->glBindTexture(GL_TEXTURE_2D, oit_.accumTex);
-    glue->glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
-    glue->glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
-    glue->glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-    glue->glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-    glue->glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA16F_ARB, width, height, 0,
-                       GL_RGBA, GL_FLOAT, nullptr);
-
-    glue->glGenTextures(1, &oit_.revealTex);
-    glue->glBindTexture(GL_TEXTURE_2D, oit_.revealTex);
-    glue->glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
-    glue->glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
-    glue->glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-    glue->glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-    glue->glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, width, height, 0,
-                       GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
-
-    glue->glGenRenderbuffers(1, &oit_.depthRb);
-    glue->glBindRenderbuffer(GL_RENDERBUFFER_EXT, oit_.depthRb);
-    glue->glRenderbufferStorage(GL_RENDERBUFFER_EXT, GL_DEPTH_COMPONENT24,
-                                width, height);
-    if (glue->glGetError() != GL_NO_ERROR) {
-        glue->glRenderbufferStorage(GL_RENDERBUFFER_EXT, GL_DEPTH_COMPONENT,
-                                    width, height);
-    }
-    glue->glBindRenderbuffer(GL_RENDERBUFFER_EXT, 0);
-
-    glue->glGenFramebuffers(1, &oit_.fbo);
-    glue->glBindFramebuffer(GL_FRAMEBUFFER_EXT, oit_.fbo);
-    glue->glFramebufferTexture2D(GL_FRAMEBUFFER_EXT, GL_COLOR_ATTACHMENT0_EXT,
-                                 GL_TEXTURE_2D, oit_.accumTex, 0);
-    if (caps_.hasDrawBuffers) {
-        glue->glFramebufferTexture2D(
-            GL_FRAMEBUFFER_EXT, GL_COLOR_ATTACHMENT1_EXT,
-            GL_TEXTURE_2D, oit_.revealTex, 0);
-    }
-    glue->glFramebufferRenderbuffer(GL_FRAMEBUFFER_EXT, GL_DEPTH_ATTACHMENT_EXT,
-                                    GL_RENDERBUFFER_EXT, oit_.depthRb);
-    GLenum status = glue->glCheckFramebufferStatus(GL_FRAMEBUFFER_EXT);
-    if (status != GL_FRAMEBUFFER_COMPLETE_EXT) {
-        restoreBindings();
-        releaseOitResources(glue);
-        oit_.failed = true;
-        return false;
-    }
-
-    glue->glGenFramebuffers(1, &oit_.revealFbo);
-    glue->glBindFramebuffer(GL_FRAMEBUFFER_EXT, oit_.revealFbo);
-    glue->glFramebufferTexture2D(GL_FRAMEBUFFER_EXT, GL_COLOR_ATTACHMENT0_EXT,
-                                 GL_TEXTURE_2D, oit_.revealTex, 0);
-    glue->glFramebufferRenderbuffer(GL_FRAMEBUFFER_EXT, GL_DEPTH_ATTACHMENT_EXT,
-                                    GL_RENDERBUFFER_EXT, oit_.depthRb);
-    status = glue->glCheckFramebufferStatus(GL_FRAMEBUFFER_EXT);
-    if (status != GL_FRAMEBUFFER_COMPLETE_EXT) {
-        restoreBindings();
-        releaseOitResources(glue);
-        oit_.failed = true;
-        return false;
-    }
-
-    static const float kFullscreenTri[9] = {
-        -1.0f, -1.0f, 0.0f,
-         3.0f, -1.0f, 0.0f,
-        -1.0f,  3.0f, 0.0f
-    };
-    glue->glGenBuffers(1, &oit_.quadVbo);
-    glue->glBindBuffer(GL_ARRAY_BUFFER, oit_.quadVbo);
-    glue->glBufferData(GL_ARRAY_BUFFER, sizeof(kFullscreenTri),
-                       kFullscreenTri, GL_STATIC_DRAW);
-    if (caps_.hasVAO && glue->glGenVertexArrays) {
-        glue->glGenVertexArrays(1, &oit_.quadVao);
-        glue->glBindVertexArray(oit_.quadVao);
-        glue->glVertexAttribPointerARB(0, 3, GL_FLOAT, GL_FALSE,
-                                       3 * sizeof(float), nullptr);
-        glue->glEnableVertexAttribArrayARB(0);
-    }
-
-    restoreBindings();
-    return true;
-}
-
-void CadRendererGL::compositeOitBuffers(
-    const SoGLContext *glue,
-    const GLint viewport[4],
-    GLboolean scissorWasEnabled)
-{
-    glue->glViewport(viewport[0], viewport[1], viewport[2], viewport[3]);
-    if (scissorWasEnabled)
-        glue->glEnable(GL_SCISSOR_TEST);
-    else
-        glue->glDisable(GL_SCISSOR_TEST);
-
-    const GLboolean depthTestWasEnabled = glue->glIsEnabled(GL_DEPTH_TEST);
-    const GLboolean cullWasEnabled = glue->glIsEnabled(GL_CULL_FACE);
-    GLint savedActiveTex = GL_TEXTURE0;
-    glue->glGetIntegerv(GL_ACTIVE_TEXTURE, &savedActiveTex);
-    GLint savedTex0 = 0;
-    GLint savedTex1 = 0;
-    if (glue->glActiveTexture) {
-        glue->glActiveTexture(GL_TEXTURE0);
-        glue->glGetIntegerv(GL_TEXTURE_BINDING_2D, &savedTex0);
-        glue->glActiveTexture(GL_TEXTURE1);
-        glue->glGetIntegerv(GL_TEXTURE_BINDING_2D, &savedTex1);
-    } else {
-        glue->glGetIntegerv(GL_TEXTURE_BINDING_2D, &savedTex0);
-    }
-
-    glue->glDisable(GL_DEPTH_TEST);
-    glue->glDepthMask(GL_FALSE);
-    glue->glDisable(GL_CULL_FACE);
-    glue->glEnable(GL_BLEND);
-    glue->glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-
-    glue->glUseProgramObjectARB(shaders_.oitComposite);
-    if (glue->glActiveTexture) {
-        glue->glActiveTexture(GL_TEXTURE0);
-        glue->glBindTexture(GL_TEXTURE_2D, oit_.accumTex);
-        glue->glActiveTexture(GL_TEXTURE1);
-        glue->glBindTexture(GL_TEXTURE_2D, oit_.revealTex);
-    } else {
-        glue->glBindTexture(GL_TEXTURE_2D, oit_.accumTex);
-    }
-    const GLint accumLoc =
-        glue->glGetUniformLocationARB(shaders_.oitComposite, "u_accum");
-    const GLint revealLoc =
-        glue->glGetUniformLocationARB(shaders_.oitComposite, "u_reveal");
-    if (accumLoc >= 0)
-        glue->glUniform1iARB(accumLoc, 0);
-    if (revealLoc >= 0)
-        glue->glUniform1iARB(revealLoc, 1);
-
-    if (oit_.quadVao && glue->glBindVertexArray) {
-        glue->glBindVertexArray(oit_.quadVao);
-        glue->glDrawArrays(GL_TRIANGLES, 0, 3);
-        glue->glBindVertexArray(0);
-    } else {
-        glue->glBindBuffer(GL_ARRAY_BUFFER, oit_.quadVbo);
-        glue->glVertexAttribPointerARB(0, 3, GL_FLOAT, GL_FALSE,
-                                       3 * sizeof(float), nullptr);
-        glue->glEnableVertexAttribArrayARB(0);
-        glue->glDrawArrays(GL_TRIANGLES, 0, 3);
-        glue->glDisableVertexAttribArrayARB(0);
-        glue->glBindBuffer(GL_ARRAY_BUFFER, 0);
-    }
-    glue->glUseProgramObjectARB(0);
-
-    if (glue->glActiveTexture) {
-        glue->glActiveTexture(GL_TEXTURE1);
-        glue->glBindTexture(GL_TEXTURE_2D, static_cast<GLuint>(savedTex1));
-        glue->glActiveTexture(GL_TEXTURE0);
-        glue->glBindTexture(GL_TEXTURE_2D, static_cast<GLuint>(savedTex0));
-        glue->glActiveTexture(static_cast<GLenum>(savedActiveTex));
-    } else {
-        glue->glBindTexture(GL_TEXTURE_2D, static_cast<GLuint>(savedTex0));
-    }
-    if (depthTestWasEnabled)
-        glue->glEnable(GL_DEPTH_TEST);
-    if (cullWasEnabled)
-        glue->glEnable(GL_CULL_FACE);
-}
-
 template <typename DrawFn>
 bool CadRendererGL::renderShadedWithOit(
     const CadFramePlan& plan,
@@ -2915,183 +2673,48 @@ bool CadRendererGL::renderShadedWithOit(
     bool singlePassCapable,
     DrawFn&& drawShaded)
 {
-    GLint viewport[4] = {0, 0, 0, 0};
-    glue->glGetIntegerv(GL_VIEWPORT, viewport);
-    const GLint width = viewport[2];
-    const GLint height = viewport[3];
-    if (!ensureOitResources(glue, width, height))
-        return false;
-
-    GLint savedDrawFbo = 0;
-    GLint savedReadFbo = 0;
-    glue->glGetIntegerv(GL_FRAMEBUFFER_BINDING_EXT, &savedDrawFbo);
-    if (caps_.hasBlitFramebuffer)
-        glue->glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &savedReadFbo);
-    const GLboolean savedScissor = glue->glIsEnabled(GL_SCISSOR_TEST);
-    const GLboolean savedBlend = glue->glIsEnabled(GL_BLEND);
-    GLboolean savedDepthMask = GL_TRUE;
-    glue->glGetBooleanv(GL_DEPTH_WRITEMASK, &savedDepthMask);
-    GLint savedBlendSrcRgb = GL_SRC_ALPHA;
-    GLint savedBlendDstRgb = GL_ONE_MINUS_SRC_ALPHA;
-    glue->glGetIntegerv(GL_BLEND_SRC, &savedBlendSrcRgb);
-    glue->glGetIntegerv(GL_BLEND_DST, &savedBlendDstRgb);
-    GLfloat savedClearColor[4] = {0.0f, 0.0f, 0.0f, 0.0f};
-    glue->glGetFloatv(GL_COLOR_CLEAR_VALUE, savedClearColor);
-
-    struct OitStateGuard {
-        CadRendererGL *self;
-        const SoGLContext *glue;
-        GLint drawFbo;
-        GLint readFbo;
-        bool hasBlit;
-        GLint viewport[4];
-        GLboolean scissor;
-        GLboolean blend;
-        GLboolean depthMask;
-        GLint blendSrc;
-        GLint blendDst;
-        GLfloat clearColor[4];
-        ~OitStateGuard() {
-            self->activeOitPass_ = CadOitPass::None;
-            if (hasBlit) {
-                glue->glBindFramebuffer(GL_READ_FRAMEBUFFER,
-                                        static_cast<GLuint>(readFbo));
-                glue->glBindFramebuffer(GL_DRAW_FRAMEBUFFER,
-                                        static_cast<GLuint>(drawFbo));
-            } else {
-                glue->glBindFramebuffer(GL_FRAMEBUFFER_EXT,
-                                        static_cast<GLuint>(drawFbo));
-            }
-            glue->glViewport(viewport[0], viewport[1], viewport[2], viewport[3]);
-            if (scissor)
-                glue->glEnable(GL_SCISSOR_TEST);
-            else
-                glue->glDisable(GL_SCISSOR_TEST);
-            if (blend)
-                glue->glEnable(GL_BLEND);
-            else
-                glue->glDisable(GL_BLEND);
-            glue->glBlendFunc(static_cast<GLenum>(blendSrc),
-                              static_cast<GLenum>(blendDst));
-            glue->glDepthMask(depthMask);
-            glue->glClearColor(clearColor[0], clearColor[1],
-                               clearColor[2], clearColor[3]);
-        }
-    } guard{this, glue, savedDrawFbo, savedReadFbo, caps_.hasBlitFramebuffer,
-            {viewport[0], viewport[1], viewport[2], viewport[3]},
-            savedScissor, savedBlend, savedDepthMask,
-            savedBlendSrcRgb, savedBlendDstRgb,
-            {savedClearColor[0], savedClearColor[1],
-             savedClearColor[2], savedClearColor[3]}};
+    struct ResetPassGuard {
+        CadOitPass &slot;
+        ~ResetPassGuard() { slot = CadOitPass::None; }
+    } resetPass{activeOitPass_};
 
     const bool hasOpaque = !plan.allVisibleTransparent();
     if (hasOpaque) {
+        const GLboolean prevBlend = glue->glIsEnabled(GL_BLEND);
+        GLboolean prevDepthMask = GL_TRUE;
+        glue->glGetBooleanv(GL_DEPTH_WRITEMASK, &prevDepthMask);
         glue->glDisable(GL_BLEND);
         glue->glDepthMask(GL_TRUE);
         activeOitPass_ = CadOitPass::OpaqueOnly;
-        if (!drawShaded(CadOitPass::OpaqueOnly))
+        const bool ok = drawShaded(CadOitPass::OpaqueOnly);
+        if (prevBlend)
+            glue->glEnable(GL_BLEND);
+        glue->glDepthMask(prevDepthMask);
+        if (!ok)
             return false;
     }
 
-    // Copy opaque depth buffer into the WBOIT FBO.
-    if (caps_.hasBlitFramebuffer) {
-        glue->glBindFramebuffer(GL_READ_FRAMEBUFFER,
-                                static_cast<GLuint>(savedDrawFbo));
-        glue->glBindFramebuffer(GL_DRAW_FRAMEBUFFER, oit_.fbo);
-        glue->glBlitFramebuffer(
-            viewport[0], viewport[1], viewport[0] + width, viewport[1] + height,
-            0, 0, width, height, GL_DEPTH_BUFFER_BIT, GL_NEAREST);
-        if (glue->glGetError() != GL_NO_ERROR) {
-            if (!hasOpaque) {
-                glue->glBindFramebuffer(GL_FRAMEBUFFER_EXT, oit_.fbo);
-                glue->glDepthMask(GL_TRUE);
-                glue->glClear(GL_DEPTH_BUFFER_BIT);
-            } else {
-                return false;
-            }
-        }
-    } else if (!hasOpaque) {
-        glue->glBindFramebuffer(GL_FRAMEBUFFER_EXT, oit_.fbo);
-        glue->glDepthMask(GL_TRUE);
-        glue->glClear(GL_DEPTH_BUFFER_BIT);
-    } else {
-        // Software / GL 2.0 fallback: copy depth via ReadPixels + DrawPixels.
-        std::vector<float> depthBuf(
-            static_cast<size_t>(width) * static_cast<size_t>(height));
-        glue->glReadPixels(viewport[0], viewport[1], width, height,
-                           GL_DEPTH_COMPONENT, GL_FLOAT, depthBuf.data());
-        glue->glBindFramebuffer(GL_FRAMEBUFFER_EXT, oit_.fbo);
-        glue->glViewport(0, 0, width, height);
-        glue->glDisable(GL_SCISSOR_TEST);
-        const GLboolean depthTest = glue->glIsEnabled(GL_DEPTH_TEST);
-        glue->glDisable(GL_DEPTH_TEST);
-        glue->glDepthMask(GL_TRUE);
-        glue->glColorMask(GL_FALSE, GL_FALSE, GL_FALSE, GL_FALSE);
-        glue->glMatrixMode(GL_PROJECTION);
-        glue->glPushMatrix();
-        glue->glLoadIdentity();
-        glue->glMatrixMode(GL_MODELVIEW);
-        glue->glPushMatrix();
-        glue->glLoadIdentity();
-        glue->glRasterPos2f(-1.0f, -1.0f);
-        glue->glDrawPixels(width, height, GL_DEPTH_COMPONENT, GL_FLOAT,
-                           depthBuf.data());
-        glue->glPopMatrix();
-        glue->glMatrixMode(GL_PROJECTION);
-        glue->glPopMatrix();
-        glue->glMatrixMode(GL_MODELVIEW);
-        glue->glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
-        if (depthTest)
-            glue->glEnable(GL_DEPTH_TEST);
-    }
-
-    glue->glViewport(0, 0, width, height);
-    glue->glDisable(GL_SCISSOR_TEST);
-    glue->glDepthMask(GL_FALSE);
-    glue->glEnable(GL_BLEND);
+    SoGLWeightedOit::SavedState saved;
+    if (!SoGLWeightedOit::beginSession(glue, hasOpaque, saved))
+        return false;
 
     const uint64_t triSnapshot = lastRenderedTriangleCount_;
     const Obol::CadRenderedWork workSnapshot = lastRenderedWork_;
 
     if (singlePassCapable && caps_.canUseSinglePassOit()) {
-        glue->glBindFramebuffer(GL_FRAMEBUFFER_EXT, oit_.fbo);
-        const GLenum bufs[2] = {
-            GL_COLOR_ATTACHMENT0_EXT,
-            GL_COLOR_ATTACHMENT1_EXT
-        };
-        glue->glDrawBuffers(2, bufs);
-        if (glue->glClearBufferfv) {
-            static const GLfloat kZero[4] = {0.0f, 0.0f, 0.0f, 0.0f};
-            static const GLfloat kOne[4] = {1.0f, 1.0f, 1.0f, 1.0f};
-            glue->glClearBufferfv(GL_COLOR, 0, kZero);
-            glue->glClearBufferfv(GL_COLOR, 1, kOne);
-        } else {
-            glue->glDrawBuffers(1, &bufs[0]);
-            glue->glClearColor(0.0f, 0.0f, 0.0f, 0.0f);
-            glue->glClear(GL_COLOR_BUFFER_BIT);
-            glue->glDrawBuffers(1, &bufs[1]);
-            glue->glClearColor(1.0f, 1.0f, 1.0f, 1.0f);
-            glue->glClear(GL_COLOR_BUFFER_BIT);
-            glue->glDrawBuffers(2, bufs);
-        }
-        glue->glBlendFunci(0, GL_ONE, GL_ONE);
-        glue->glBlendFunci(1, GL_ZERO, GL_ONE_MINUS_SRC_COLOR);
+        SoGLWeightedOit::beginSinglePass(glue);
         activeOitPass_ = CadOitPass::SinglePassMrt;
-        if (!drawShaded(CadOitPass::SinglePassMrt))
+        if (!drawShaded(CadOitPass::SinglePassMrt)) {
+            SoGLWeightedOit::abortSession(glue, saved);
             return false;
-    } else {
-        // Two-pass WBOIT: accumulation pass then revealage pass.
-        glue->glBindFramebuffer(GL_FRAMEBUFFER_EXT, oit_.fbo);
-        if (glue->glDrawBuffers) {
-            const GLenum b0 = GL_COLOR_ATTACHMENT0_EXT;
-            glue->glDrawBuffers(1, &b0);
         }
-        glue->glClearColor(0.0f, 0.0f, 0.0f, 0.0f);
-        glue->glClear(GL_COLOR_BUFFER_BIT);
-        glue->glBlendFunc(GL_ONE, GL_ONE);
+    } else {
+        SoGLWeightedOit::beginAccumPass(glue);
         activeOitPass_ = CadOitPass::AccumOnly;
-        if (!drawShaded(CadOitPass::AccumOnly))
+        if (!drawShaded(CadOitPass::AccumOnly)) {
+            SoGLWeightedOit::abortSession(glue, saved);
             return false;
+        }
 
         // Avoid double-counting logical triangles across the two OIT passes.
         const uint64_t accumTriangles = lastRenderedTriangleCount_;
@@ -3099,25 +2722,18 @@ bool CadRendererGL::renderShadedWithOit(
         lastRenderedTriangleCount_ = triSnapshot;
         lastRenderedWork_ = workSnapshot;
 
-        glue->glBindFramebuffer(GL_FRAMEBUFFER_EXT, oit_.revealFbo);
-        if (glue->glDrawBuffers) {
-            const GLenum b0 = GL_COLOR_ATTACHMENT0_EXT;
-            glue->glDrawBuffers(1, &b0);
-        }
-        glue->glClearColor(1.0f, 1.0f, 1.0f, 1.0f);
-        glue->glClear(GL_COLOR_BUFFER_BIT);
-        glue->glBlendFunc(GL_ZERO, GL_ONE_MINUS_SRC_COLOR);
+        SoGLWeightedOit::beginRevealPass(glue);
         activeOitPass_ = CadOitPass::RevealOnly;
-        if (!drawShaded(CadOitPass::RevealOnly))
+        if (!drawShaded(CadOitPass::RevealOnly)) {
+            SoGLWeightedOit::abortSession(glue, saved);
             return false;
+        }
         lastRenderedTriangleCount_ = accumTriangles;
         lastRenderedWork_ = accumWork;
     }
 
     activeOitPass_ = CadOitPass::None;
-    glue->glBindFramebuffer(GL_FRAMEBUFFER_EXT,
-                            static_cast<GLuint>(savedDrawFbo));
-    compositeOitBuffers(glue, viewport, savedScissor);
+    SoGLWeightedOit::compositeAndEndSession(glue, saved);
     return true;
 }
 
@@ -3172,8 +2788,29 @@ void CadRendererGL::render(
     lastRenderedWork_.viewState = viewState;
     lastRenderUsedPreparedReplay_ = false;
     atlasAdmissionPressure_ = false;
+    const int actionWboitPass = action ? action->getWeightedOitPass() : 0;
+    const bool actionWboitMode = action && action->getState() &&
+        SoShapeStyleElement::getTransparencyType(action->getState()) ==
+            SoGLRenderAction::WEIGHTED_BLENDED_OIT;
+    const bool actionWboitOpaqueOnly = actionWboitMode &&
+        !action->isRenderingTranspPaths() &&
+        plan.hasVisibleTransparency() && !plan.shadedItems.empty() &&
+        viewState.drawMode != Obol::CadDrawMode::HiddenLine &&
+        !fixedFunctionClipPlanes;
+    const CadOitPass previousOitPass = activeOitPass_;
+    if (actionWboitPass != 0)
+        activeOitPass_ = static_cast<CadOitPass>(actionWboitPass);
+    else if (actionWboitOpaqueOnly)
+        activeOitPass_ = CadOitPass::OpaqueOnly;
+    struct RestoreOitPass {
+        CadOitPass &slot;
+        CadOitPass previous;
+        ~RestoreOitPass() { slot = previous; }
+    } restoreOitPass{activeOitPass_, previousOitPass};
+
     if (!gpuRes_ || gpuContextId_ != glue->contextid ||
-            !capsDetected_ || shadersContextId_ != glue->contextid)
+            !capsDetected_ || shadersContextId_ != glue->contextid ||
+            (activeOitPass_ != CadOitPass::None && !shaders_.shaded))
         noteRenderPreparation("renderer-initialization");
     if (!ensureReady(glue)) return;
     const bool forceFixedClipPlanes = fixedFunctionClipPlanes &&
@@ -3253,11 +2890,14 @@ void CadRendererGL::render(
 
     const bool hiddenLine =
         viewState.drawMode == Obol::CadDrawMode::HiddenLine;
-    const bool useWboit = !forceFixedClipPlanes && !hiddenLine &&
-        plan.hasVisibleTransparency() && !plan.shadedItems.empty() &&
-        oitEnabledForContext();
+    const bool actionManagedOit =
+        (actionWboitPass != 0) || actionWboitOpaqueOnly;
+    const bool useWboit = !actionManagedOit && !forceFixedClipPlanes &&
+        !hiddenLine && plan.hasVisibleTransparency() &&
+        !plan.shadedItems.empty() && oitEnabledForContext();
     const bool flatShadedEnabled = configuration.flatShaded;
-    const bool canUseFlatShaded = (caps_.isSoftwareRenderer && !useWboit) ?
+    const bool canUseFlatShaded =
+        (caps_.isSoftwareRenderer && !useWboit && !actionManagedOit) ?
         caps_.canUseFixedVbo() : (caps_.canUseVbo() && shaders_.shaded);
     const bool retainedProgressive = assembly.hasProgressivePartLod();
     bool adaptiveShadedRanges = false;
@@ -3779,7 +3419,6 @@ void CadRendererGL::releaseGpuResources(const SoGLContext* glue)
     if (glue) {
         releaseContext(glue->contextid, glue);
     } else {
-        releaseOitResources(nullptr);
         for (auto &entry : gpuResources_)
             entry.second->releaseAll(nullptr);
         gpuResources_.clear();

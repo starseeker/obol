@@ -68,6 +68,7 @@
 #include <memory>
 
 #include "glue/glp.h"
+#include "rendering/SoGLWeightedOit.h"
 #include "CoinTidbits.h"
 #include <Inventor/SbColor.h>
 #include <Inventor/SbPlane.h>
@@ -82,6 +83,7 @@
 #include <Inventor/elements/SoGLLazyElement.h>
 #include <Inventor/elements/SoGLLightIdElement.h>
 #include <Inventor/elements/SoGLRenderPassElement.h>
+#include <Inventor/elements/SoGLShaderProgramElement.h>
 #include <Inventor/elements/SoGLUpdateAreaElement.h>
 #include <Inventor/elements/SoGLViewportRegionElement.h>
 #include <Inventor/elements/SoLazyElement.h>
@@ -557,6 +559,9 @@ public:
   SoPathList transpobjpaths;
   SoPathList sorttranspobjpaths;
   SbList<float> sorttranspobjdistances;
+  SoPathList wboitpaths;
+  SoPathList wboitcustomshaderpaths;
+  int weightedoitpass;
   SoGLRenderAction::TransparentDelayedObjectRenderType transpdelayedrendertype;
   SbBool renderingtranspbackfaces;
   SbBool backgroundcolorset;
@@ -715,6 +720,7 @@ SoGLRenderAction::SoGLRenderAction(const SbViewportRegion & viewportregion)
   PRIVATE(this)->transparencytype = SoGLRenderAction::BLEND;
   PRIVATE(this)->delayedpathrender = FALSE;
   PRIVATE(this)->transparencyrender = FALSE;
+  PRIVATE(this)->weightedoitpass = 0;
   PRIVATE(this)->isrendering = FALSE;
   PRIVATE(this)->isrenderingoverlay = FALSE;
   PRIVATE(this)->passupdate = FALSE;
@@ -1304,6 +1310,32 @@ SoGLRenderAction::handleTransparency(SbBool istransparent)
   // for the transparency render pass(es) we should always render when
   // we get here.
   if (PRIVATE(this)->transparencyrender) {
+    if (PRIVATE(this)->weightedoitpass != 0) {
+      if (SoGLShaderProgramElement::get(thestate) != NULL) {
+        return TRUE;
+      }
+      const SoGLWeightedOitPass oitPass =
+        static_cast<SoGLWeightedOitPass>(PRIVATE(this)->weightedoitpass);
+      const bool hasTex2D =
+        (SoMultiTextureEnabledElement::get(thestate, 0) != FALSE);
+      SoGLWeightedOit::bindFixedFunctionShader(glue, oitPass, hasTex2D);
+      if (oitPass == SoGLWeightedOitPass::RevealOnly) {
+        SoLazyElement::enableBlending(thestate, GL_ZERO, GL_ONE_MINUS_SRC_COLOR);
+      } else {
+        SoLazyElement::enableBlending(thestate, GL_ONE, GL_ONE);
+        if (oitPass == SoGLWeightedOitPass::SinglePassMrt && glue->glBlendFunci) {
+          // Flush any dirty lazy-element blend state now (e.g. after a
+          // direct-GL node such as SoCADAssembly reset SoGLLazyElement),
+          // then re-assert the per-buffer WBOIT blend functions so the
+          // upcoming shape draw does not clobber buffer 1 with glBlendFunc.
+          SoGLLazyElement::getInstance(thestate)->send(
+            thestate, SoGLLazyElement::BLENDING_MASK);
+          glue->glBlendFunci(0, GL_ONE, GL_ONE);
+          glue->glBlendFunci(1, GL_ZERO, GL_ONE_MINUS_SRC_COLOR);
+        }
+      }
+      return FALSE;
+    }
     if (PRIVATE(this)->transpdelayedrendertype == NONSOLID_SEPARATE_BACKFACE_PASS) {
       if (this->isRenderingTranspBackfaces()) {
         if (SoShapeHintsElement::getShapeType(this->state) == SoShapeHintsElement::SOLID) {
@@ -1350,6 +1382,17 @@ SoGLRenderAction::handleTransparency(SbBool istransparent)
   case SoGLRenderAction::SORTED_OBJECT_SORTED_TRIANGLE_ADD:
   case SoGLRenderAction::SORTED_OBJECT_SORTED_TRIANGLE_BLEND:
     PRIVATE(this)->addSortTransPath(this->getCurPath()->copy());
+    SoCacheElement::setInvalid(TRUE);
+    if (thestate->isCacheOpen()) {
+      SoCacheElement::invalidate(thestate);
+    }
+    return TRUE; // delay render
+  case SoGLRenderAction::WEIGHTED_BLENDED_OIT:
+    if (SoGLShaderProgramElement::get(thestate) != NULL) {
+      PRIVATE(this)->wboitcustomshaderpaths.append(this->getCurPath()->copy());
+    } else {
+      PRIVATE(this)->wboitpaths.append(this->getCurPath()->copy());
+    }
     SoCacheElement::setInvalid(TRUE);
     if (thestate->isCacheOpen()) {
       SoCacheElement::invalidate(thestate);
@@ -1890,6 +1933,9 @@ SoGLRenderActionP::renderSingle(SoNode * node)
   this->sorttranspobjpaths.truncate(0);
   this->transpobjpaths.truncate(0);
   this->sorttranspobjdistances.truncate(0);
+  this->wboitpaths.truncate(0);
+  this->wboitcustomshaderpaths.truncate(0);
+  this->weightedoitpass = 0;
   this->delayedpaths.truncate(0);
 
   // Do order independent transparency rendering
@@ -1924,6 +1970,70 @@ SoGLRenderActionP::renderSingle(SoNode * node)
   }
 
   this->action->beginTraversal(node);
+
+  if (this->wboitpaths.getLength() && !this->action->hasTerminated()) {
+    const SoGLContext * glue = sogl_glue_instance(state);
+    const char * oitEnv = std::getenv("OBOL_OIT");
+    const bool oitDisabled = (oitEnv && oitEnv[0] == '0');
+    SoGLWeightedOit::SavedState oitSaved;
+    if (!oitDisabled && SoGLWeightedOit::beginSession(glue, true, oitSaved)) {
+      this->transparencyrender = TRUE;
+      SoDepthBufferElement::set(state, TRUE, FALSE,
+                                SoDepthBufferElement::LEQUAL,
+                                SbVec2f(0.0f, 1.0f));
+      SoGLCacheContextElement::set(state, this->cachecontext,
+                                   TRUE, !this->isDirectRendering(state));
+
+      if (SoGLWeightedOit::supportsSinglePass(glue)) {
+        // Synchronize SoGLLazyElement's cached blend state before applying
+        // per-buffer blend functions so it does not overwrite glBlendFunci.
+        SoLazyElement::enableBlending(state, GL_ONE, GL_ONE);
+        SoGLLazyElement::getInstance(state)->send(
+          state, SoGLLazyElement::BLENDING_MASK);
+        SoGLWeightedOit::beginSinglePass(glue);
+        this->weightedoitpass =
+          static_cast<int>(SoGLWeightedOitPass::SinglePassMrt);
+        this->action->apply(this->wboitpaths, TRUE);
+        SoGLWeightedOit::unbindShader(glue);
+      } else {
+        SoGLWeightedOit::beginAccumPass(glue);
+        SoLazyElement::enableBlending(state, GL_ONE, GL_ONE);
+        SoGLLazyElement::getInstance(state)->send(
+          state, SoGLLazyElement::BLENDING_MASK);
+        this->weightedoitpass =
+          static_cast<int>(SoGLWeightedOitPass::AccumOnly);
+        this->action->apply(this->wboitpaths, TRUE);
+        SoGLWeightedOit::unbindShader(glue);
+
+        SoGLWeightedOit::beginRevealPass(glue);
+        SoLazyElement::enableBlending(state, GL_ZERO, GL_ONE_MINUS_SRC_COLOR);
+        SoGLLazyElement::getInstance(state)->send(
+          state, SoGLLazyElement::BLENDING_MASK);
+        this->weightedoitpass =
+          static_cast<int>(SoGLWeightedOitPass::RevealOnly);
+        this->action->apply(this->wboitpaths, TRUE);
+        SoGLWeightedOit::unbindShader(glue);
+      }
+
+      this->weightedoitpass = 0;
+      SoGLWeightedOit::compositeAndEndSession(glue, oitSaved);
+      SoGLLazyElement::getInstance(state)->reset(
+        state, SoGLLazyElement::ALL_MASK);
+      SoDepthBufferElement::set(state, TRUE, TRUE,
+                                SoDepthBufferElement::LEQUAL,
+                                SbVec2f(0.0f, 1.0f));
+      this->transparencyrender = FALSE;
+    } else {
+      // Fallback to standard DELAYED_BLEND when WBOIT is unavailable/disabled.
+      for (int i = 0; i < this->wboitpaths.getLength(); ++i) {
+        this->addTransPath(this->wboitpaths[i]->copy());
+      }
+    }
+  }
+
+  for (int i = 0; i < this->wboitcustomshaderpaths.getLength(); ++i) {
+    this->addTransPath(this->wboitcustomshaderpaths[i]->copy());
+  }
 
   if ((this->transpobjpaths.getLength() || this->sorttranspobjpaths.getLength()) &&
       !this->action->hasTerminated()) {
@@ -2006,6 +2116,9 @@ SoGLRenderActionP::renderSingle(SoNode * node)
   this->sorttranspobjpaths.truncate(0);
   this->transpobjpaths.truncate(0);
   this->sorttranspobjdistances.truncate(0);
+  this->wboitpaths.truncate(0);
+  this->wboitcustomshaderpaths.truncate(0);
+  this->weightedoitpass = 0;
   this->delayedpaths.truncate(0);
 
 }
@@ -2019,6 +2132,7 @@ SoGLRenderActionP::setupBlending(SoState * state, const SoGLRenderAction::Transp
   case SoGLRenderAction::DELAYED_BLEND:
   case SoGLRenderAction::SORTED_OBJECT_BLEND:
   case SoGLRenderAction::SORTED_OBJECT_SORTED_TRIANGLE_BLEND:
+  case SoGLRenderAction::WEIGHTED_BLENDED_OIT:
     SoLazyElement::enableBlending(state, GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
     break;
   case SoGLRenderAction::ADD:
@@ -2068,6 +2182,16 @@ SbBool
 SoGLRenderAction::isRenderingTranspPaths(void) const
 {
   return PRIVATE(this)->transparencyrender;
+}
+
+/*!
+  Returns the active Weighted Blended OIT pass code when the action is
+  executing a WEIGHTED_BLENDED_OIT transparent pass, or 0 otherwise.
+*/
+int
+SoGLRenderAction::getWeightedOitPass(void) const
+{
+  return PRIVATE(this)->weightedoitpass;
 }
 
 /*!

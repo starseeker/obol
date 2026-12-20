@@ -81,7 +81,8 @@ public:
     // The remaining are Coin extensions to the common Inventor API
     SORTED_OBJECT_SORTED_TRIANGLE_ADD,
     SORTED_OBJECT_SORTED_TRIANGLE_BLEND,
-    NONE, SORTED_LAYERS_BLEND
+    NONE, SORTED_LAYERS_BLEND,
+    WEIGHTED_BLENDED_OIT
   };
 
   enum TransparentDelayedObjectRenderType {
@@ -159,6 +160,7 @@ public:
 
   SbBool isRenderingTranspPaths(void) const;
   SbBool isRenderingTranspBackfaces(void) const;
+  int getWeightedOitPass(void) const;
 
 protected:
   friend class SoGLRenderActionP; // calls beginTraversal
