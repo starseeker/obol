@@ -3019,7 +3019,7 @@ void CadRendererGL::render(
             SoGLContext_glPolygonOffset(glue, 1.0f, 1.0f);
             const bool depthRendered = renderFlatShaded(
                 plan, glue, viewProj, viewMatrix, projectionMatrix,
-                true);
+                viewVolume, true);
             SoGLContext_glDisable(glue, GL_POLYGON_OFFSET_FILL);
             SoGLContext_glColorMask(glue, GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
             if (finishInterruptedFrame())
@@ -3273,11 +3273,12 @@ void CadRendererGL::render(
         flatShadedRendered = useWboit ?
             renderShadedWithOit(plan, glue, false, [&](CadOitPass) {
                 return renderFlatShaded(
-                    plan, glue, viewProj, viewMatrix, projectionMatrix, false);
+                    plan, glue, viewProj, viewMatrix, projectionMatrix,
+                    viewVolume, false);
             }) :
             renderFlatShaded(
                 plan, glue, viewProj, viewMatrix, projectionMatrix,
-                false);
+                viewVolume, false);
         if (!polygonOffsetWasEnabled)
             SoGLContext_glDisable(glue, GL_POLYGON_OFFSET_FILL);
         if (finishInterruptedFrame())

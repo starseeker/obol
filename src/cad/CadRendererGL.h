@@ -875,6 +875,7 @@ private:
                           const SbMatrix& viewProj,
                           const SbMatrix& viewMatrix,
                           const SbMatrix& projectionMatrix,
+                          const SbViewVolume& viewVolume,
                           bool depthOnly);
 
     bool renderFlatTriangleEdges(const CadFramePlan& plan,

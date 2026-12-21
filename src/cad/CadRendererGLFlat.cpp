@@ -1189,6 +1189,7 @@ bool CadRendererGL::renderFlatShaded(
         const SbMatrix& viewProj,
         const SbMatrix& viewMatrix,
         const SbMatrix& projectionMatrix,
+        const SbViewVolume& viewVolume,
         bool depthOnly)
 {
     constexpr size_t maxVertexBytes = 512u * 1024u * 1024u;
@@ -1721,15 +1722,29 @@ bool CadRendererGL::renderFlatShaded(
                                                        "u_viewProj");
     const GLint locModel = glue->glGetUniformLocationARB(shaders_.shaded,
                                                           "u_model");
+    const GLint locNormal = glue->glGetUniformLocationARB(shaders_.shaded,
+                                                          "u_normalMatrix");
     const GLint locColor = glue->glGetUniformLocationARB(shaders_.shaded,
                                                           "u_color");
     const GLint locHasNorm = glue->glGetUniformLocationARB(shaders_.shaded,
                                                             "u_hasNorm");
+    const GLint locSourceFacing = glue->glGetUniformLocationARB(
+        shaders_.shaded, "u_sourceFacingNormal");
     const SbMatrix identity = SbMatrix::identity();
+    static constexpr float identityNormal[9] = {
+        1.0f, 0.0f, 0.0f,
+        0.0f, 1.0f, 0.0f,
+        0.0f, 0.0f, 1.0f
+    };
     glue->glUniformMatrix4fvARB(locVP, 1, GL_FALSE, viewProj[0]);
     glue->glUniformMatrix4fvARB(locModel, 1, GL_FALSE, identity[0]);
+    if (locNormal >= 0)
+        glue->glUniformMatrix3fvARB(locNormal, 1, GL_FALSE, identityNormal);
     this->uploadLights(glue, shaders_.shaded);
+    this->uploadViewFacing(glue, shaders_.shaded, viewVolume);
     glue->glUniform1iARB(locHasNorm, depthOnly ? 0 : 1);
+    if (locSourceFacing >= 0)
+        glue->glUniform1iARB(locSourceFacing, 0);
     if (flat.vao && glue->glBindVertexArray) {
         glue->glBindVertexArray(flat.vao);
     } else {
