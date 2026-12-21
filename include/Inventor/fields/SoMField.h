@@ -81,8 +81,8 @@ public:
   private:
     friend class SoMField;
     class Impl;
-    explicit ValueReplacement(std::unique_ptr<Impl> state);
-    std::unique_ptr<Impl> impl;
+    explicit ValueReplacement(Impl * state);
+    Impl * impl;
   };
   std::unique_ptr<ValueReplacement> prepareValueReplacement(
     const SoMField & values);

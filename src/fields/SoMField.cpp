@@ -396,9 +396,9 @@ private:
   bool restored = false;
 };
 
-SoMField::ValueReplacement::ValueReplacement(std::unique_ptr<Impl> state)
-  : impl(std::move(state)) { }
-SoMField::ValueReplacement::~ValueReplacement() = default;
+SoMField::ValueReplacement::ValueReplacement(Impl * state)
+  : impl(state) { }
+SoMField::ValueReplacement::~ValueReplacement() { delete this->impl; }
 void SoMField::ValueReplacement::commit() { this->impl->commit(); }
 void SoMField::ValueReplacement::notify() { this->impl->notify(); }
 
@@ -410,7 +410,7 @@ SoMField::prepareValueReplacement(const SoMField & values)
   if (this->isSame(values)) return std::unique_ptr<ValueReplacement>();
   auto state = std::make_unique<ValueReplacement::Impl>(*this, values);
   return std::unique_ptr<ValueReplacement>(
-    new ValueReplacement(std::move(state)));
+    new ValueReplacement(state.release()));
 }
 
 /*!

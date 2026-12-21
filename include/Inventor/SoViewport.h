@@ -145,8 +145,8 @@ public:
     private:
         friend class SoViewport;
         class Impl;
-        explicit CameraReplacement(std::unique_ptr<Impl> state);
-        std::unique_ptr<Impl> impl;
+        explicit CameraReplacement(Impl * state);
+        Impl * impl;
     };
     std::unique_ptr<CameraReplacement> prepareCameraReplacement(
         SoCamera * camera, int rootIndex = 0);

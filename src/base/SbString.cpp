@@ -59,6 +59,89 @@
 #include <Inventor/lists/SbList.h>
 #include "config.h"
 
+SbString::SbString(void) : str_(new std::string)
+{
+}
+
+SbString::SbString(const char * str) : str_(new std::string(str ? str : ""))
+{
+}
+
+SbString::SbString(const wchar_t * str) : str_(new std::string)
+{
+  if (!str) return;
+
+  std::wstring wide(str);
+  this->str_->reserve(wide.length());
+  for (wchar_t character : wide) {
+    *this->str_ += character <= 0xFF ? static_cast<char>(character) : '?';
+  }
+}
+
+SbString::SbString(const char * str, int start, int end) :
+  str_(new std::string)
+{
+  if (!str || start < 0) return;
+
+  std::string source(str);
+  if (end == -1) end = static_cast<int>(source.length()) - 1;
+  if (end >= start && start < static_cast<int>(source.length())) {
+    *this->str_ = source.substr(start, end - start + 1);
+  }
+}
+
+SbString::SbString(const SbString & str) :
+  str_(new std::string(*str.str_))
+{
+}
+
+SbString::SbString(SbString && str) noexcept : str_(str.str_)
+{
+  str.str_ = nullptr;
+}
+
+SbString::SbString(const int digits) :
+  str_(new std::string(std::to_string(digits)))
+{
+}
+
+SbString::~SbString()
+{
+  delete this->str_;
+}
+
+SbString &
+SbString::operator=(const SbString & str)
+{
+  if (this != &str) this->mutableString() = str.string();
+  return *this;
+}
+
+SbString &
+SbString::operator=(SbString && str) noexcept
+{
+  if (this != &str) {
+    delete this->str_;
+    this->str_ = str.str_;
+    str.str_ = nullptr;
+  }
+  return *this;
+}
+
+const std::string &
+SbString::string(void) const noexcept
+{
+  static const std::string empty;
+  return this->str_ ? *this->str_ : empty;
+}
+
+std::string &
+SbString::mutableString(void)
+{
+  if (!this->str_) this->str_ = new std::string;
+  return *this->str_;
+}
+
 // Helper function for find() and findAll().
 static void
 compute_prefix_function(SbList <int> & pi, const SbString & str)
@@ -181,8 +264,9 @@ SbString
 SbString::lower() const
 {
   SbString newstr;
-  newstr.str_ = this->str_;
-  std::transform(newstr.str_.begin(), newstr.str_.end(), newstr.str_.begin(), 
+  newstr.mutableString() = this->string();
+  std::string & target = newstr.mutableString();
+  std::transform(target.begin(), target.end(), target.begin(),
                  [](unsigned char c) { return static_cast<char>(::tolower(c)); });
   return newstr;
 }
@@ -196,8 +280,9 @@ SbString
 SbString::upper() const
 {
   SbString newstr;
-  newstr.str_ = this->str_;
-  std::transform(newstr.str_.begin(), newstr.str_.end(), newstr.str_.begin(), 
+  newstr.mutableString() = this->string();
+  std::string & target = newstr.mutableString();
+  std::transform(target.begin(), target.end(), target.begin(),
                  [](unsigned char c) { return static_cast<char>(::toupper(c)); });
   return newstr;
 }

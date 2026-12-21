@@ -622,7 +622,7 @@ private:
     void beginUpdate();
     void endUpdate();
 
-    std::unique_ptr<SoCADAssemblyImpl> impl_;
+    SoCADAssemblyImpl* impl_;
 };
 
 #endif // OBOL_SOCADASSEMBLY_H

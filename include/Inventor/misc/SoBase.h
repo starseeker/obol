@@ -36,7 +36,6 @@
 #include <Inventor/SoType.h>
 #include <Inventor/SoDB.h>
 #include <Inventor/lists/SoAuditorList.h>
-#include <map>
 #include <atomic>
 #include <cstdint>
 #include <exception>
@@ -194,17 +193,15 @@ private:
 
   static SoType classTypeId;
 
-  // Reference count: atomic for thread safety.
-  mutable std::atomic<int32_t> referencecount;
   // Alive sentinel: written only in constructor/destructor (single-thread
   // contexts), read only in assertAlive() under OBOL_DEBUG.  Not atomic;
   // assertAlive() is a debug-only best-effort check.
   mutable uint8_t alive;
 
   void doNotify(SoNotList * l, const void * auditor, const SoNotRec::Type type);
-  std::map<void*, void*> auditortree;
 
   class PImpl;
+  PImpl * pimpl;
   friend class PImpl; // MSVC6
 };
 

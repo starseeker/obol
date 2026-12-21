@@ -373,9 +373,9 @@ private:
   bool notified = false;
 };
 
-SoChildList::Removal::Removal(std::unique_ptr<Impl> state)
-  : impl(std::move(state)) { }
-SoChildList::Removal::~Removal() = default;
+SoChildList::Removal::Removal(Impl * state)
+  : impl(state) { }
+SoChildList::Removal::~Removal() { delete this->impl; }
 void SoChildList::Removal::commit() { this->impl->commit(); }
 void SoChildList::Removal::notify() { this->impl->notify(); }
 
@@ -384,7 +384,7 @@ SoChildList::prepareRemoval(std::vector<int> indices)
 {
   if (indices.empty()) return nullptr;
   auto state = std::make_unique<Removal::Impl>(*this, std::move(indices));
-  return std::unique_ptr<Removal>(new Removal(std::move(state)));
+  return std::unique_ptr<Removal>(new Removal(state.release()));
 }
 
 class SoChildList::Replacement::Impl {
@@ -496,9 +496,9 @@ private:
   bool notified = false;
 };
 
-SoChildList::Replacement::Replacement(std::unique_ptr<Impl> state)
-  : impl(std::move(state)) { }
-SoChildList::Replacement::~Replacement() = default;
+SoChildList::Replacement::Replacement(Impl * state)
+  : impl(state) { }
+SoChildList::Replacement::~Replacement() { delete this->impl; }
 void SoChildList::Replacement::commit() { this->impl->commit(); }
 void SoChildList::Replacement::notify() { this->impl->notify(); }
 
@@ -506,7 +506,7 @@ std::unique_ptr<SoChildList::Replacement>
 SoChildList::prepareReplacement(const std::vector<SoNode *> &children)
 {
   auto state = std::make_unique<Replacement::Impl>(*this, children);
-  return std::unique_ptr<Replacement>(new Replacement(std::move(state)));
+  return std::unique_ptr<Replacement>(new Replacement(state.release()));
 }
 
 /*!

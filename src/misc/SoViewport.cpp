@@ -220,12 +220,15 @@ private:
     bool notified = false;
 };
 
-SoViewport::CameraReplacement::CameraReplacement(std::unique_ptr<Impl> state)
-    : impl(std::move(state))
+SoViewport::CameraReplacement::CameraReplacement(Impl * state)
+    : impl(state)
 {
 }
 
-SoViewport::CameraReplacement::~CameraReplacement() = default;
+SoViewport::CameraReplacement::~CameraReplacement()
+{
+    delete this->impl;
+}
 
 void SoViewport::CameraReplacement::commit()
 {
@@ -244,7 +247,7 @@ SoViewport::prepareCameraReplacement(SoCamera *camera, int rootIndex)
     auto state = std::make_unique<CameraReplacement::Impl>(
         *this, camera, rootIndex);
     return std::unique_ptr<CameraReplacement>(
-        new CameraReplacement(std::move(state)));
+        new CameraReplacement(state.release()));
 }
 
 SoCamera * SoViewport::getCamera() const

@@ -38,6 +38,7 @@
 #include <atomic>
 #include <shared_mutex>
 #include <memory>
+#include <map>
 #include <unordered_map>
 
 class SoBase;
@@ -56,6 +57,11 @@ typedef SbHash<const SoBase *, void *> SoBaseSet;
 
 class SoBase::PImpl {
 public:
+  PImpl(void) : referencecount(0) {}
+
+  std::atomic<int32_t> referencecount;
+  std::map<void *, void *> auditortree;
+
   static const char OPEN_BRACE;
   static const char CLOSE_BRACE;
 

@@ -185,7 +185,7 @@ unsigned int SbHashFunc(const SoBase * key) {
 /*!
   Constructor. The initial reference count will be set to zero.
  */
-SoBase::SoBase(void)
+SoBase::SoBase(void) : pimpl(new PImpl)
 {
   OBOL_CHECK_THREAD();
 
@@ -199,10 +199,6 @@ SoBase::SoBase(void)
   // stack. 20031018 mortene.
   assert((SoBase::classTypeId != SoType::badType()) &&
          "An SoBase-derived class was attempted instantiated *before* Coin initialization. (Have you perhaps placed an SoBase-derived instance (e.g. a scene graph node) in non-heap memory?) See SoBase class documentation for more info.");
-
-  // Initialize auditor tree (std::map is automatically initialized)
-
-  this->referencecount.store(0, std::memory_order_relaxed);
 
   // For debugging -- we try to catch dangling references after
   // premature destruction. See the SoBase::assertAlive() method for
@@ -265,7 +261,7 @@ SoBase::~SoBase()
     }
 #endif // OBOL_DEBUG
   }
-  this->auditortree.clear(); // std::map cleanup
+  delete this->pimpl;
 }
 
 /*!
@@ -298,13 +294,13 @@ SoBase::destroy(void)
   // last-reference release. A dying-reference callback may detach or destroy
   // another sensor, so look up the next live entry after each callback.
   while (true) {
-    const auto auditor = std::find_if(this->auditortree.begin(), this->auditortree.end(),
+    const auto auditor = std::find_if(this->pimpl->auditortree.begin(), this->pimpl->auditortree.end(),
       [](const auto & entry) {
         return reinterpret_cast<uintptr_t>(entry.second) == SoNotRec::SENSOR;
       });
-    if (auditor == this->auditortree.end()) break;
+    if (auditor == this->pimpl->auditortree.end()) break;
     SoDataSensor * sensor = static_cast<SoDataSensor *>(auditor->first);
-    this->auditortree.erase(auditor);
+    this->pimpl->auditortree.erase(auditor);
     sensor->dyingReference();
   }
 
@@ -454,7 +450,7 @@ SoBase::ref(void) const
   // ensures the increment is visible to any thread that subsequently
   // reads the count via acquire-ordered load.
 #if OBOL_DEBUG
-  int32_t currentrefcount = this->referencecount.fetch_add(1, std::memory_order_acq_rel);
+  int32_t currentrefcount = this->pimpl->referencecount.fetch_add(1, std::memory_order_acq_rel);
   int32_t newrefcount = currentrefcount + 1;
   if (newrefcount < currentrefcount) {
     SoDebugError::post("SoBase::ref",
@@ -475,7 +471,7 @@ SoBase::ref(void) const
                            newrefcount);
   }
 #else
-  this->referencecount.fetch_add(1, std::memory_order_acq_rel);
+  this->pimpl->referencecount.fetch_add(1, std::memory_order_acq_rel);
 #endif // OBOL_DEBUG
 }
 
@@ -499,7 +495,7 @@ SoBase::unref(void) const
   // value is (old - 1).  acq_rel ordering: the decrement is a release
   // so prior writes are visible; it is also an acquire so if we observe
   // refcount == 1 (i.e. new count == 0) we have a full fence before destroy().
-  int32_t refcount = this->referencecount.fetch_sub(1, std::memory_order_acq_rel) - 1;
+  int32_t refcount = this->pimpl->referencecount.fetch_sub(1, std::memory_order_acq_rel) - 1;
 
 #if OBOL_DEBUG
   if (SoBase::PImpl::tracerefs.load(std::memory_order_acquire)) {
@@ -539,7 +535,7 @@ SoBase::unrefNoDelete(void) const
   if (OBOL_DEBUG) this->assertAlive();
 
 #if OBOL_DEBUG
-  int32_t newrefcount = this->referencecount.fetch_sub(1, std::memory_order_acq_rel) - 1;
+  int32_t newrefcount = this->pimpl->referencecount.fetch_sub(1, std::memory_order_acq_rel) - 1;
   if (SoBase::PImpl::tracerefs.load(std::memory_order_acquire)) {
     SoDebugError::postInfo("SoBase::unrefNoDelete",
                            "%p ('%s') - referencecount: %d",
@@ -548,7 +544,7 @@ SoBase::unrefNoDelete(void) const
                            newrefcount);
   }
 #else
-  this->referencecount.fetch_sub(1, std::memory_order_acq_rel);
+  this->pimpl->referencecount.fetch_sub(1, std::memory_order_acq_rel);
 #endif // OBOL_DEBUG
 }
 
@@ -558,7 +554,7 @@ SoBase::unrefNoDelete(void) const
 int32_t
 SoBase::getRefCount(void) const
 {
-  return this->referencecount.load(std::memory_order_acquire);
+  return this->pimpl->referencecount.load(std::memory_order_acquire);
 }
 
 /*!
@@ -783,12 +779,12 @@ SoBase::notify(SoNotList * l)
 #endif // debug
 
   SoBase::PImpl::NotifyData notdata;
-  notdata.cnt = this->auditortree.size();
+  notdata.cnt = this->pimpl->auditortree.size();
   notdata.list = l;
   notdata.thisp = this;
 
   // Traverse the std::map and call the callback for each entry
-  for (const auto& pair : this->auditortree) {
+  for (const auto& pair : this->pimpl->auditortree) {
     SoBase::PImpl::auditor_notify_cb(pair.first, pair.second, &notdata);
   }
   assert(notdata.cnt == 0);
@@ -806,7 +802,7 @@ SoBase::addAuditor(void * const auditor, const SoNotRec::Type type)
   // MSVC7 on 64-bit Windows wants to go through this type before
   // casting to void*.
   const uintptr_t val = (uintptr_t)type;
-  this->auditortree[auditor] = (void *)val;
+  this->pimpl->auditortree[auditor] = (void *)val;
 }
 
 /*!
@@ -818,7 +814,7 @@ SoBase::addAuditor(void * const auditor, const SoNotRec::Type type)
 void
 SoBase::removeAuditor(void * const auditor, const SoNotRec::Type OBOL_UNUSED_ARG(type))
 {
-  this->auditortree.erase(auditor);
+  this->pimpl->auditortree.erase(auditor);
 }
 
 
@@ -867,7 +863,7 @@ SoBase::getAuditors(void) const
   }
   
   // Traverse the std::map and call sobase_audlist_add for each entry
-  for (const auto& pair : this->auditortree) {
+  for (const auto& pair : this->pimpl->auditortree) {
     sobase_audlist_add(pair.first, pair.second, l);
   }
 

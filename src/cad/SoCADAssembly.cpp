@@ -533,7 +533,10 @@ SoCADAssembly::SoCADAssembly()
     SO_NODE_CONSTRUCTOR(SoCADAssembly);
 }
 
-SoCADAssembly::~SoCADAssembly() = default;
+SoCADAssembly::~SoCADAssembly()
+{
+    delete this->impl_;
+}
 
 SoDetail*
 SoCADAssembly::createPickDetail(

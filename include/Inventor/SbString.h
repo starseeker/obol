@@ -64,46 +64,18 @@
 */
 class OBOL_DLL_API SbString {
 public:
-  SbString(void) = default;
-
-  SbString(const char * s) : str_(s ? s : "") {}
-
-  SbString(const wchar_t * s) {
-    if (s) {
-      // Simple conversion - just take low bytes for now
-      // This is a basic fallback until proper UTF-8 conversion is needed
-      std::wstring ws(s);
-      str_.reserve(ws.length());
-      for (wchar_t wc : ws) {
-        if (wc <= 0xFF) {
-          str_ += static_cast<char>(wc);
-        } else {
-          str_ += '?'; // Replace non-ASCII with placeholder
-        }
-      }
-    }
-  }
-
-  SbString(const char * s, int start, int end) {
-    if (s && start >= 0) {
-      std::string temp(s);
-      if (end == -1) end = static_cast<int>(temp.length()) - 1;
-      if (end >= start && start < static_cast<int>(temp.length())) {
-        str_ = temp.substr(start, end - start + 1);
-      }
-    }
-  }
-
-  SbString(const SbString & s) = default;
-  SbString(SbString && s) noexcept = default;
-
-  SbString(const int digits) : str_(std::to_string(digits)) {}
-
-  ~SbString() = default;
+  SbString(void);
+  SbString(const char * s);
+  SbString(const wchar_t * s);
+  SbString(const char * s, int start, int end);
+  SbString(const SbString & s);
+  SbString(SbString && s) noexcept;
+  SbString(const int digits);
+  ~SbString();
 
   uint32_t hash(void) const { 
     std::hash<std::string> hasher;
-    return static_cast<uint32_t>(hasher(str_));
+    return static_cast<uint32_t>(hasher(this->string()));
   }
   
   static uint32_t hash(const char * s) { 
@@ -112,19 +84,19 @@ public:
   }
 
   int getLength(void) const { 
-    return static_cast<int>(str_.length());
+    return static_cast<int>(this->string().length());
   }
 
   void makeEmpty(SbBool /*freeold*/ = TRUE) {
-    str_.clear();
+    this->mutableString().clear();
   }
 
-  const char * getString(void) const { return str_.c_str(); }
+  const char * getString(void) const { return this->string().c_str(); }
 
   SbString getSubString(int startidx, int endidx = -1) const {
     if (startidx < 0) return SbString();
     
-    std::string temp = str_;
+    std::string temp = this->string();
     if (endidx == -1) endidx = static_cast<int>(temp.length()) - 1;
     
     if (startidx < static_cast<int>(temp.length()) && endidx >= startidx) {
@@ -136,50 +108,50 @@ public:
   void deleteSubString(int startidx, int endidx = -1) {
     if (startidx < 0) return;
     
-    if (endidx == -1) endidx = static_cast<int>(str_.length()) - 1;
+    if (endidx == -1) endidx = static_cast<int>(this->string().length()) - 1;
     
-    if (startidx < static_cast<int>(str_.length()) && endidx >= startidx) {
-      str_.erase(startidx, endidx - startidx + 1);
+    if (startidx < static_cast<int>(this->string().length()) && endidx >= startidx) {
+      this->mutableString().erase(startidx, endidx - startidx + 1);
     }
   }
 
-  void addIntString(const int value) { str_ += std::to_string(value); }
+  void addIntString(const int value) { this->mutableString() += std::to_string(value); }
 
   char operator[](int index) const { 
-    return (index >= 0 && index < static_cast<int>(str_.length())) ? str_[index] : '\0';
+    return (index >= 0 && index < static_cast<int>(this->string().length())) ? this->string()[index] : '\0';
   }
 
   SbString & operator=(const char * s) {
-    str_ = s ? s : "";
+    this->mutableString() = s ? s : "";
     return *this;
   }
   
-  SbString & operator=(const SbString & s) = default;
-  SbString & operator=(SbString && s) noexcept = default;
+  SbString & operator=(const SbString & s);
+  SbString & operator=(SbString && s) noexcept;
 
   SbString & operator+=(const char * s) {
-    if (s) str_ += s;
+    if (s) this->mutableString() += s;
     return *this;
   }
   
   SbString & operator+=(const SbString & s) {
-    str_ += s.str_;
+    this->mutableString() += s.string();
     return *this;
   }
   
   SbString & operator+=(const char c) {
-    str_ += c;
+    this->mutableString() += c;
     return *this;
   }
 
-  int operator!(void) const { return str_.empty(); }
+  int operator!(void) const { return this->string().empty(); }
 
   int compareSubString(const char * text, int offset = 0) const {
-    if (!text || offset < 0 || offset >= static_cast<int>(str_.length())) {
+    if (!text || offset < 0 || offset >= static_cast<int>(this->string().length())) {
       return text && *text ? -1 : 0;
     }
     
-    std::string substr = str_.substr(offset, std::strlen(text));
+    std::string substr = this->string().substr(offset, std::strlen(text));
     return substr.compare(text);
   }
 
@@ -200,18 +172,20 @@ public:
     va_end(args_copy);
 
     if (size > 0) {
-      str_.resize(size + 1);
-      std::vsnprintf(&str_[0], size + 1, formatstr, args);
-      str_.resize(size); // Remove the null terminator
+      std::string & target = this->mutableString();
+      target.resize(size + 1);
+      std::vsnprintf(&target[0], size + 1, formatstr, args);
+      target.resize(size); // Remove the null terminator
     } else {
-      str_.clear();
+      this->mutableString().clear();
     }
 
     return *this;
   }
 
   void apply(char (*func)(char input)) {
-    std::transform(str_.begin(), str_.end(), str_.begin(), func);
+    std::string & target = this->mutableString();
+    std::transform(target.begin(), target.end(), target.begin(), func);
   }
 
   int find(const SbString & s) const;
@@ -239,36 +213,38 @@ public:
   friend const SbString operator+(const char * s, const SbString & sbstr);
 
 private:
-  std::string str_;
+  const std::string & string(void) const noexcept;
+  std::string & mutableString(void);
+  std::string * str_;
 };
 
 inline int operator==(const SbString & sbstr, const char * s)
-{ return (sbstr.str_.compare(s ? s : "") == 0); }
+{ return (sbstr.string().compare(s ? s : "") == 0); }
 inline int operator==(const char * s, const SbString & sbstr)
-{ return (sbstr.str_.compare(s ? s : "") == 0); }
+{ return (sbstr.string().compare(s ? s : "") == 0); }
 inline int operator==(const SbString & str1, const SbString & str2)
-{ return (str1.str_ == str2.str_); }
+{ return (str1.string() == str2.string()); }
 
 inline int operator!=(const SbString & sbstr, const char * s)
-{ return (sbstr.str_.compare(s ? s : "") != 0); }
+{ return (sbstr.string().compare(s ? s : "") != 0); }
 inline int operator!=(const char * s, const SbString & sbstr)
-{ return (sbstr.str_.compare(s ? s : "") != 0); }
+{ return (sbstr.string().compare(s ? s : "") != 0); }
 inline int operator!=(const SbString & str1, const SbString & str2)
-{ return (str1.str_ != str2.str_); }
+{ return (str1.string() != str2.string()); }
 
 inline int operator<(const SbString & sbstr, const char * s)
-{ return (sbstr.str_.compare(s ? s : "") < 0); }
+{ return (sbstr.string().compare(s ? s : "") < 0); }
 inline int operator<(const char * s, const SbString & sbstr)
-{ return ((s ? s : "") < sbstr.str_); }
+{ return ((s ? s : "") < sbstr.string()); }
 inline int operator<(const SbString & str1, const SbString & str2)
-{ return (str1.str_ < str2.str_); }
+{ return (str1.string() < str2.string()); }
 
 inline int operator>(const SbString & sbstr, const char * s)
-{ return (sbstr.str_.compare(s ? s : "") > 0); }
+{ return (sbstr.string().compare(s ? s : "") > 0); }
 inline int operator>(const char * s, const SbString & sbstr)
-{ return ((s ? s : "") > sbstr.str_); }
+{ return ((s ? s : "") > sbstr.string()); }
 inline int operator>(const SbString & str1, const SbString & str2)
-{ return (str1.str_ > str2.str_); }
+{ return (str1.string() > str2.string()); }
 
 inline const SbString operator+(const SbString & str1, const SbString & str2)
 { 

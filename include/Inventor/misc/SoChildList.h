@@ -83,8 +83,8 @@ public:
   private:
     friend class SoChildList;
     class Impl;
-    explicit Removal(std::unique_ptr<Impl> state);
-    std::unique_ptr<Impl> impl;
+    explicit Removal(Impl * state);
+    Impl * impl;
   };
   std::unique_ptr<Removal> prepareRemoval(std::vector<int> indices);
 
@@ -105,8 +105,8 @@ public:
   private:
     friend class SoChildList;
     class Impl;
-    explicit Replacement(std::unique_ptr<Impl> state);
-    std::unique_ptr<Impl> impl;
+    explicit Replacement(Impl * state);
+    Impl * impl;
   };
   std::unique_ptr<Replacement> prepareReplacement(const std::vector<SoNode *> &children);
 
