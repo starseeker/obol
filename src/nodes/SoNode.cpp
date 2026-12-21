@@ -959,7 +959,7 @@ SoNode::GLRenderS(SoAction * action, SoNode * node)
     // the first thing to do is to enable those debugging checks too
     // by setting OBOL_GLERROR_DEBUGGING to "1".
     std::string str;
-    const unsigned int errs = coin_catch_gl_errors(&str);
+    const unsigned int errs = coin_catch_gl_errors(sogl_glue_from_state(action->getState()), &str);
     if (errs > 0) {
       const SbBool extradebug = sogl_glerror_debugging();
       SoDebugError::post("SoNode::GLRenderS",

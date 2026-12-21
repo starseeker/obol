@@ -4688,7 +4688,7 @@ const char * coin_glerror_string(GLenum errorcode)
   }
 }
 
-unsigned int coin_catch_gl_errors(std::string * str)
+unsigned int coin_catch_gl_errors(const SoGLContext *, std::string * str)
 {
   (void)str;
   return 0;

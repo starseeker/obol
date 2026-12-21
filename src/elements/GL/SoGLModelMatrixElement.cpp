@@ -116,7 +116,7 @@ SoGLModelMatrixElement::push(SoState * stateptr)
   if (OBOL_HANDLE_STACK_OVERFLOW > 0) {
     if (!this->stackoverflow) {
       SoGLContext_glPushMatrix(this->glue);
-      if (glGetError() == GL_STACK_OVERFLOW) {
+      if (SoGLContext_glGetError(this->glue) == GL_STACK_OVERFLOW) {
         this->stackoverflow = TRUE;
       }
     }

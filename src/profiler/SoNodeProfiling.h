@@ -36,12 +36,12 @@
 #include <Inventor/actions/SoAction.h>
 #include <Inventor/actions/SoGLRenderAction.h>
 #include <Inventor/nodes/SoGroup.h>
-#include <Inventor/system/gl.h>
 #include <Inventor/annex/Profiler/SoProfiler.h>
 #include <Inventor/annex/Profiler/elements/SoProfilerElement.h>
 
 #include "misc/SoDBP.h" // for global envvar OBOL_PROFILER
 #include "profiler/SoProfilerP.h"
+#include "glue/glp.h"
 
 /*
   The SoNodeProfiling class contains instrumentation code for scene
@@ -96,7 +96,7 @@ public:
 
     if (action->isOfType(SoGLRenderAction::getClassTypeId()) &&
         SoProfilerP::shouldSyncGL())
-      glFinish();
+      SoGLContext_glFinish(sogl_current_render_glue());
 
     const SbTime duration(SbTime::getTimeOfDay() - this->pretime);
 

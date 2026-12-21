@@ -232,8 +232,7 @@ SoGLLazyElement::sendLightModel(const int32_t model) const
 inline void
 SoGLLazyElement::sendFlatshading(const SbBool onoff) const
 {
-  if (onoff) glShadeModel(GL_FLAT);
-  else glShadeModel(GL_SMOOTH);
+  SoGLContext_glShadeModel(this->glue, onoff ? GL_FLAT : GL_SMOOTH);
   this->glstate.flatshading = (int32_t) onoff;
   this->cachebitmask |= SHADE_MODEL_MASK;
 }

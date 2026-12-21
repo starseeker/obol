@@ -366,11 +366,11 @@ SoGLMultiTextureImageElement::updateGL(const int unit)
     }
     SoGLContext_glActiveTexture(ctx, (GLenum) GL_TEXTURE0);
 
-    GLenum glerror = sogl_glerror_debugging() ? glGetError() : GL_NO_ERROR;
+    GLenum glerror = sogl_glerror_debugging() ? SoGLContext_glGetError(ctx) : GL_NO_ERROR;
     while (glerror) {
         SoDebugError::postWarning("SoGLMultiTextureImageElement::updateGL",
             "glError() = %d\n", glerror);
-        glerror = glGetError();
+        glerror = SoGLContext_glGetError(ctx);
     }
   }
 }

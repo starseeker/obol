@@ -27,6 +27,8 @@ add_test(NAME package_consumer_runs COMMAND obol_package_consumer)
 if(WIN32)
   # Imported DLLs remain in the installed prefix rather than being copied
   # beside this test executable.
-  set_tests_properties(package_consumer_runs PROPERTIES
-    ENVIRONMENT "PATH=$<TARGET_FILE_DIR:Obol::Obol>\;$ENV{PATH}")
+  string(REPLACE ";" "\\;" consumer_path
+    "$<TARGET_FILE_DIR:Obol::Obol>;$ENV{PATH}")
+  set_property(TEST package_consumer_runs PROPERTY ENVIRONMENT
+    "PATH=${consumer_path}")
 endif()

@@ -952,7 +952,8 @@ SoRenderManager::renderStereo(SoGLRenderAction * action,
   this->clearBuffers(TRUE, TRUE);
   PRIVATE(this)->camera->setStereoAdjustment(PRIVATE(this)->stereooffset);
 
-  SbBool stenciltestenabled = glIsEnabled(GL_STENCIL_TEST);
+  const SoGLContext * glue = SoGLContext_instance(PRIVATE(this)->glaction->getCacheContext());
+  const SbBool stenciltestenabled = SoGLContext_glIsEnabled(glue, GL_STENCIL_TEST);
 
   // left eye
   PRIVATE(this)->camera->setStereoMode(SoCamera::LEFT_VIEW);

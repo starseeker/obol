@@ -136,11 +136,11 @@ SoGLMultiTextureEnabledElement::updategl(const int unit)
   else SoGLContext_glDisable(this->glue, GL_TEXTURE_2D);
   SoGLContext_glActiveTexture(ctx, (GLenum) GL_TEXTURE0);
 
-  GLenum glerror =  sogl_glerror_debugging() ? glGetError() : GL_NO_ERROR;
+  GLenum glerror = sogl_glerror_debugging() ? SoGLContext_glGetError(ctx) : GL_NO_ERROR;
   while (glerror) {
     SoDebugError::postWarning("SoGLMultiTextureEnabledElement::updategl",
                               "glError() = %d\n", glerror);
-    glerror = glGetError();
+    glerror = SoGLContext_glGetError(ctx);
   }
 }
 
@@ -190,11 +190,11 @@ SoGLMultiTextureEnabledElement::updategl(const int unit, const Mode newvalue, co
   }
   SoGLContext_glActiveTexture(ctx, (GLenum) GL_TEXTURE0);
 
-  GLenum glerror =  sogl_glerror_debugging() ? glGetError() : GL_NO_ERROR;
+  GLenum glerror = sogl_glerror_debugging() ? SoGLContext_glGetError(ctx) : GL_NO_ERROR;
   while (glerror) {
     SoDebugError::postWarning("SoGLMultiTextureEnabledElement::updategl",
                               "glError() = %d\n", glerror);
-    glerror = glGetError();
+    glerror = SoGLContext_glGetError(ctx);
   }
 }
 

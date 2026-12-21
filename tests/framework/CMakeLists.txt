@@ -176,8 +176,8 @@ function(obol_add_gtest target label)
         # additional property arguments.
         string(REPLACE ";" "\\;" _obol_gtest_environment
             "${OBOL_GTEST_ENVIRONMENT}")
-        list(APPEND _obol_gtest_properties
-            ENVIRONMENT "${_obol_gtest_environment}")
+        set_property(TEST ${target} PROPERTY ENVIRONMENT
+            "${_obol_gtest_environment}")
     endif()
     if(OBOL_GTEST_SKIP_REGULAR_EXPRESSION)
         list(APPEND _obol_gtest_properties

@@ -1775,7 +1775,7 @@ SoGLImageP::reallyCreateTexture(SoState *state,
         // enabled when using glGenerateMipmap(), according to
         // discussions on the opengl.org forums.
         if (glw->vendor_is_ati) {
-          if (!glIsEnabled(GL_TEXTURE_2D)) {
+          if (!SoGLContext_glIsEnabled(glw, GL_TEXTURE_2D)) {
             wasenabled = FALSE;
             SoGLContext_glEnable(glue, GL_TEXTURE_2D);
           }

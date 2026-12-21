@@ -149,32 +149,22 @@ SoCube::GLRender(SoGLRenderAction * action)
      binding == SoMaterialBindingElement::PER_FACE ||
      binding == SoMaterialBindingElement::PER_FACE_INDEXED);
 
-  SbBool doTextures = FALSE;
-  SbBool do3DTextures = FALSE;
-  if (SoGLMultiTextureEnabledElement::get(state, 0)) {
-    doTextures = TRUE;
-    if (SoGLMultiTextureEnabledElement::getMode(state,0) ==
-        SoMultiTextureEnabledElement::TEXTURE3D) {
-      do3DTextures = TRUE;
-    }
-  }
-
   SoMaterialBundle mb(action);
   mb.sendFirst();
 
   unsigned int flags = SOGL_NEED_NORMALS;
   if (materialPerPart) flags |= SOGL_MATERIAL_PER_PART;
-  if (doTextures) {
+  if (SoGLMultiTextureEnabledElement::get(state, 0)) {
     switch (SoMultiTextureEnabledElement::getMode(state, 0)) {
     default:
       flags |= SOGL_NEED_TEXCOORDS;
       break;
     case SoMultiTextureEnabledElement::CUBEMAP:
+    case SoMultiTextureEnabledElement::TEXTURE3D:
       flags |= SOGL_NEED_3DTEXCOORDS;
       break;
     }
   }
-  else if (do3DTextures) flags |= SOGL_NEED_3DTEXCOORDS;
 
   sogl_render_cube(width.getValue(),
                    height.getValue(),

@@ -728,7 +728,7 @@ SoSeparator::GLRenderBelowPath(SoGLRenderAction * action)
       static SbBool chkglerr = sogl_glerror_debugging();
       if (chkglerr) {
         std::string glerrors;
-        const unsigned int errs = coin_catch_gl_errors(&glerrors);
+        const unsigned int errs = coin_catch_gl_errors(sogl_glue_from_state(state), &glerrors);
         if (errs > 0) {
           SoDebugError::post("SoSeparator::GLRenderBelowPath",
                              "GL error: '%s', nodetype: %s",

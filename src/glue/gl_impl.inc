@@ -1737,12 +1737,12 @@ w->glAreTexturesResident = (OBOL_PFNGLARETEXTURESRESIDENTPROC)PROC(w, glAreTextu
        extension) and fall back to GL_MAX_TEXTURE_UNITS_ARB which is always
        available whenever ARB_multitexture is supported. */
     GLint tmp = 0;
-    glGetIntegerv(GL_MAX_TEXTURE_COORDS_ARB, &tmp);
+    SoGLContext_glGetIntegerv(w, GL_MAX_TEXTURE_COORDS_ARB, &tmp);
     if (tmp < 1) {
       /* Clear any GL_INVALID_ENUM error raised by the failed query, then
          fall back to GL_MAX_TEXTURE_UNITS_ARB (requires ARB_multitexture). */
-      while (glGetError() != GL_NO_ERROR) { }
-      glGetIntegerv(GL_MAX_TEXTURE_UNITS_ARB, &tmp);
+      while (SoGLContext_glGetError(w) != GL_NO_ERROR) { }
+      SoGLContext_glGetIntegerv(w, GL_MAX_TEXTURE_UNITS_ARB, &tmp);
     }
     w->maxtextureunits = (int) tmp;
   }
@@ -2584,11 +2584,9 @@ w->glAreTexturesResident = (OBOL_PFNGLARETEXTURESRESIDENTPROC)PROC(w, glAreTextu
 
   }
 
-#ifdef SOGL_PREFIX_SET
-  /* The bundled Mesa 7.0.4 OSMesa exports ARB shader symbols but its
-     software linker is not usable on modern Windows and faults inside
-     glLinkProgramARB.  Treat it as the fixed-function renderer it safely
-     provides.  System GL and newer OSMesa implementations are unaffected. */
+#if defined(SOGL_PREFIX_SET) && !defined(OBOL_BUNDLED_OSMESA)
+  /* Older external Mesa 7.0.4 builds can fault inside glLinkProgramARB.
+     The pinned OSMesa has the linker fixes but retains its Mesa version. */
   if (w->versionstr && strstr(w->versionstr, "Mesa 7.0.4")) {
     w->has_arb_shader_objects = FALSE;
   }
@@ -3447,23 +3445,23 @@ SoGLContext_instance(int contextid)
         cc_debugerror_postinfo("SoGLContext_instance", "Extensions string is NULL, trying glGetStringi fallback");
       }
 #endif
-      OBOL_PFNGLGETSTRINGIPROC glGetStringi = NULL;
-      glGetStringi = (OBOL_PFNGLGETSTRINGIPROC)SoGLContext_getprocaddress(gi, "glGetStringi");
+      const auto contextGetStringi = reinterpret_cast<OBOL_PFNGLGETSTRINGIPROC>(
+        SoGLContext_getprocaddress(gi, "glGetStringi"));
 #ifdef OBOL_SWRAST_BUILD
       if (SoGLContext_debug()) {
         cc_debugerror_postinfo("SoGLContext_instance",
                                "glGetStringi = %p",
-                               reinterpret_cast<void *>(glGetStringi));
+                               reinterpret_cast<void *>(contextGetStringi));
       }
 #endif
-      if (glGetStringi != NULL) {
+      if (contextGetStringi) {
         GLint num_strings = 0;
         contextGetIntegerv(GL_NUM_EXTENSIONS, &num_strings);
         if (num_strings > 0) {
           std::string extensions;
           for (int i_string = 0 ; i_string < num_strings ; i_string++) {
             const char * extension_string = reinterpret_cast<const char *>(
-              glGetStringi(GL_EXTENSIONS, i_string));
+              contextGetStringi(GL_EXTENSIONS, i_string));
             if (!extension_string) continue;
             if (!extensions.empty()) extensions += ' ';
             extensions += extension_string;
@@ -3940,18 +3938,18 @@ SoGLContext_glPolygonOffsetEnable(const SoGLContext * w,
 
   if (enable) {
     if (poff == w->glPolygonOffset) {
-      if (m & SoGLContext_FILLED) glEnable(GL_POLYGON_OFFSET_FILL);
-      else glDisable(GL_POLYGON_OFFSET_FILL);
-      if (m & SoGLContext_LINES) glEnable(GL_POLYGON_OFFSET_LINE);
-      else glDisable(GL_POLYGON_OFFSET_LINE);
-      if (m & SoGLContext_POINTS) glEnable(GL_POLYGON_OFFSET_POINT);
-      else glDisable(GL_POLYGON_OFFSET_POINT);
+      if (m & SoGLContext_FILLED) SoGLContext_glEnable(w, GL_POLYGON_OFFSET_FILL);
+      else SoGLContext_glDisable(w, GL_POLYGON_OFFSET_FILL);
+      if (m & SoGLContext_LINES) SoGLContext_glEnable(w, GL_POLYGON_OFFSET_LINE);
+      else SoGLContext_glDisable(w, GL_POLYGON_OFFSET_LINE);
+      if (m & SoGLContext_POINTS) SoGLContext_glEnable(w, GL_POLYGON_OFFSET_POINT);
+      else SoGLContext_glDisable(w, GL_POLYGON_OFFSET_POINT);
     }
     else { /* using glPolygonOffsetEXT() */
       /* The old pre-1.1 extension only supports filled polygon
          offsetting. */
-      if (m & SoGLContext_FILLED) glEnable(GL_POLYGON_OFFSET_EXT);
-      else glDisable(GL_POLYGON_OFFSET_EXT);
+      if (m & SoGLContext_FILLED) SoGLContext_glEnable(w, GL_POLYGON_OFFSET_EXT);
+      else SoGLContext_glDisable(w, GL_POLYGON_OFFSET_EXT);
 
       if (SoGLContext_debug() && (m != SoGLContext_FILLED)) {
         static std::atomic_flag warning = ATOMIC_FLAG_INIT;
@@ -3965,12 +3963,12 @@ SoGLContext_glPolygonOffsetEnable(const SoGLContext * w,
   }
   else { /* disable */
     if (poff == w->glPolygonOffset) {
-      if (m & SoGLContext_FILLED) glDisable(GL_POLYGON_OFFSET_FILL);
-      if (m & SoGLContext_LINES) glDisable(GL_POLYGON_OFFSET_LINE);
-      if (m & SoGLContext_POINTS) glDisable(GL_POLYGON_OFFSET_POINT);
+      if (m & SoGLContext_FILLED) SoGLContext_glDisable(w, GL_POLYGON_OFFSET_FILL);
+      if (m & SoGLContext_LINES) SoGLContext_glDisable(w, GL_POLYGON_OFFSET_LINE);
+      if (m & SoGLContext_POINTS) SoGLContext_glDisable(w, GL_POLYGON_OFFSET_POINT);
     }
     else { /* using glPolygonOffsetEXT() */
-      if (m & SoGLContext_FILLED) glDisable(GL_POLYGON_OFFSET_EXT);
+      if (m & SoGLContext_FILLED) SoGLContext_glDisable(w, GL_POLYGON_OFFSET_EXT);
       /* Pre-1.1 glPolygonOffset extension only supported filled primitives.*/
     }
   }
@@ -5757,8 +5755,7 @@ SoGLContext_context_max_dimensions(void * mgr_ptr, unsigned int * width, unsigne
 {
   void * ctx;
   SbBool ok;
-  const char * vendor;
-  GLint size[2];
+  GLint size[2] = {0, 0};
   *width = 0;
   *height = 0;
 
@@ -5781,30 +5778,17 @@ SoGLContext_context_max_dimensions(void * mgr_ptr, unsigned int * width, unsigne
   ok = manager->makeContextCurrent(ctx);
   if (!ok) { manager->destroyContext(ctx); return; }
 
-  glGetIntegerv(GL_MAX_VIEWPORT_DIMS, size);
+  SoGLContext probe = {};
+  probe.context_manager = manager;
+  const auto getIntegerv = reinterpret_cast<OBOL_PFNGLGETINTEGERVPROC>(
+    manager->isOSMesaContext(ctx) ? manager->getProcAddress("glGetIntegerv")
+                                 : SoGLContext_getprocaddress(&probe, "glGetIntegerv"));
+  if (getIntegerv) getIntegerv(GL_MAX_VIEWPORT_DIMS, size);
   if (SoGLContext_debug()) {
     cc_debugerror_postinfo("SoGLContext_context_max_dimensions",
                            "GL_MAX_VIEWPORT_DIMS==<%d, %d>",
                            size[0], size[1]);
   }
-
-  vendor = (const char *)glGetString(GL_VENDOR);
-  if (!vendor) {
-    /* glGetString(GL_VENDOR) returns NULL when no system GL context is current
-     * (e.g. an OSMesa context was made current but system GL has a separate
-     * context slot).  System glGetIntegerv(GL_MAX_VIEWPORT_DIMS) also has no
-     * current context in this scenario so size[] is unreliable.
-     * Provide a large default: OSMesa's size limit is RAM-only, so 16384 is
-     * safe and covers any reasonable offscreen rendering request. */
-    *width  = 16384;
-    *height = 16384;
-    manager->restorePreviousContext(ctx);
-    manager->destroyContext(ctx);
-    return;
-  }
-
-  *width = (unsigned int) size[0];
-  *height = (unsigned int) size[1];
 
   /* With callback-based contexts and FBO rendering, pbuffer limitations
      do not apply. The maximum dimensions are determined by OpenGL texture
@@ -5812,6 +5796,7 @@ SoGLContext_context_max_dimensions(void * mgr_ptr, unsigned int * width, unsigne
 
   manager->restorePreviousContext(ctx);
   manager->destroyContext(ctx);
+  if (probe.dl_handle) cc_dl_close(probe.dl_handle);
 
   /* Force an additional limit to the maximum tilesize to 4096x4096
      pixels.
@@ -5840,8 +5825,9 @@ SoGLContext_context_max_dimensions(void * mgr_ptr, unsigned int * width, unsigne
      only limited time right now for testing that removing this would
      not cause badness.
   */
-  *width = std::min(*width, 4096u);
-  *height = std::min(*height, 4096u);
+  constexpr GLint maxTileSize = 4096;
+  *width = static_cast<unsigned int>(std::clamp(size[0], 0, maxTileSize));
+  *height = static_cast<unsigned int>(std::clamp(size[1], 0, maxTileSize));
 
   if (SoGLContext_debug()) {
     cc_debugerror_postinfo("SoGLContext_context_max_dimensions",
@@ -5909,20 +5895,20 @@ compute_log(int value)
 
 /*  proxy mipmap creation */
 static SbBool
-proxy_mipmap_2d(int width, int height,
+proxy_mipmap_2d(const SoGLContext * glw, int width, int height,
                 GLenum internalFormat,
                 GLenum format,
                 GLenum type,
                 SbBool mipmap)
 {
-  GLint w;
+  GLint w = 0;
   int level;
   int levels = compute_log(std::max(width, height));
 
-  glTexImage2D(GL_PROXY_TEXTURE_2D, 0, internalFormat, width, height, 0,
-               format, type, NULL);
-  glGetTexLevelParameteriv(GL_PROXY_TEXTURE_2D, 0,
-                           GL_TEXTURE_WIDTH, &w);
+  SoGLContext_glTexImage2D(glw, GL_PROXY_TEXTURE_2D, 0, internalFormat,
+                          width, height, 0, format, type, NULL);
+  SoGLContext_glGetTexLevelParameteriv(glw, GL_PROXY_TEXTURE_2D, 0,
+                                      GL_TEXTURE_WIDTH, &w);
 
   if (w == 0) return FALSE;
   if (!mipmap) return TRUE;
@@ -5930,11 +5916,10 @@ proxy_mipmap_2d(int width, int height,
   for (level = 1; level <= levels; level++) {
     if (width > 1) width >>= 1;
     if (height > 1) height >>= 1;
-    glTexImage2D(GL_PROXY_TEXTURE_2D, level, internalFormat, width,
-                 height, 0, format, type,
-                 NULL);
-    glGetTexLevelParameteriv(GL_PROXY_TEXTURE_2D, 0,
-                             GL_TEXTURE_WIDTH, &w);
+    SoGLContext_glTexImage2D(glw, GL_PROXY_TEXTURE_2D, level, internalFormat,
+                            width, height, 0, format, type, NULL);
+    SoGLContext_glGetTexLevelParameteriv(glw, GL_PROXY_TEXTURE_2D, level,
+                                        GL_TEXTURE_WIDTH, &w);
     if (w == 0) return FALSE;
   }
   return TRUE;
@@ -5948,15 +5933,15 @@ proxy_mipmap_3d(const SoGLContext * glw, int width, int height, int depth,
                 GLenum type,
                 SbBool mipmap)
 {
-  GLint w;
+  GLint w = 0;
   int level;
   int levels = compute_log(std::max({width, height, depth}));
 
   SoGLContext_glTexImage3D(glw, GL_PROXY_TEXTURE_3D, 0, internalFormat,
                          width, height, depth, 0, format, type,
                          NULL);
-  glGetTexLevelParameteriv(GL_PROXY_TEXTURE_3D, 0,
-                           GL_TEXTURE_WIDTH, &w);
+  SoGLContext_glGetTexLevelParameteriv(glw, GL_PROXY_TEXTURE_3D, 0,
+                                      GL_TEXTURE_WIDTH, &w);
   if (w == 0) return FALSE;
   if (!mipmap) return TRUE;
 
@@ -5967,8 +5952,8 @@ proxy_mipmap_3d(const SoGLContext * glw, int width, int height, int depth,
     SoGLContext_glTexImage3D(glw, GL_PROXY_TEXTURE_3D, level, internalFormat,
                            width, height, depth, 0, format, type,
                            NULL);
-    glGetTexLevelParameteriv(GL_PROXY_TEXTURE_3D, 0,
-                             GL_TEXTURE_WIDTH, &w);
+    SoGLContext_glGetTexLevelParameteriv(glw, GL_PROXY_TEXTURE_3D, level,
+                                        GL_TEXTURE_WIDTH, &w);
     if (w == 0) return FALSE;
   }
   return TRUE;
@@ -5995,7 +5980,7 @@ SoGLContext_is_texture_size_legal(const SoGLContext * glw,
       return TRUE;
     }
     if (SoGLContext_has_2d_proxy_textures(glw)) {
-      return proxy_mipmap_2d(xsize, ysize, internalformat, format, type, mipmap);
+      return proxy_mipmap_2d(glw, xsize, ysize, internalformat, format, type, mipmap);
     }
     else {
       if (xsize > glw->max_texture_size) return FALSE;
@@ -6153,10 +6138,10 @@ coin_glerror_string(GLenum errorcode)
    OpenGL. */
 
 unsigned int
-coin_catch_gl_errors(std::string * str)
+coin_catch_gl_errors(const SoGLContext * glue, std::string * str)
 {
   unsigned int errs = 0;
-  GLenum glerr = glGetError();
+  GLenum glerr = SoGLContext_glGetError(glue);
   while (glerr != GL_NO_ERROR) {
     if (errs < 10) {
       if (errs > 0) {
@@ -6171,7 +6156,7 @@ coin_catch_gl_errors(std::string * str)
     }
 
     errs++;
-    glerr = glGetError();
+    glerr = SoGLContext_glGetError(glue);
   }
   return errs;
 }

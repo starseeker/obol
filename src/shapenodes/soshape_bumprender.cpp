@@ -283,6 +283,19 @@ inline void NORMALIZE(SbVec3f &v)
   }
 }
 
+static void
+reportProgramError(const SoGLContext * glue, const char * program)
+{
+  if (SoGLContext_glGetError(glue) == GL_NO_ERROR) return;
+
+  GLint errorPos = -1;
+  SoGLContext_glGetIntegerv(glue, GL_PROGRAM_ERROR_POSITION_ARB, &errorPos);
+  const GLubyte * message = SoGLContext_glGetString(glue, GL_PROGRAM_ERROR_STRING_ARB);
+  SoDebugError::postWarning("soshape_bumprender", "Error in %s (byte pos: %d): %s",
+                            program, errorPos,
+                            message ? reinterpret_cast<const char *>(message) : "no driver message");
+}
+
 void
 soshape_bumprender::initDiffusePrograms(const SoGLContext * glue, SoState * state)
 {
@@ -299,31 +312,14 @@ soshape_bumprender::initDiffusePrograms(const SoGLContext * glue, SoState * stat
     SoGLContext_glProgramString(glue, GL_VERTEX_PROGRAM_ARB, GL_PROGRAM_FORMAT_ASCII_ARB,
                               (GLsizei)strlen(diffusebumpdirlightvpprogram),
                               diffusebumpdirlightvpprogram);
-    GLint errorPos;
-    GLenum err = glGetError();
-
-    if (err != GL_NO_ERROR) {
-      SoGLContext_glGetIntegerv(sogl_glue_from_state(state), GL_PROGRAM_ERROR_POSITION_ARB, &errorPos);
-      SoDebugError::postWarning("soshape_bumpspecrender::initPrograms",
-                                "Error in diffuse dirlight vertex program! (byte pos: %d) '%s'.\n",
-                                errorPos, glGetString(GL_PROGRAM_ERROR_STRING_ARB));
-
-    }
+    reportProgramError(glue, "diffuse directional light vertex program");
 
     SoGLContext_glGenPrograms(glue, 1, &this->normalrenderingvertexprogramid);
     SoGLContext_glBindProgram(glue, GL_VERTEX_PROGRAM_ARB, this->normalrenderingvertexprogramid);
     SoGLContext_glProgramString(glue, GL_VERTEX_PROGRAM_ARB, GL_PROGRAM_FORMAT_ASCII_ARB,
                               (GLsizei)strlen(normalrenderingvpprogram),
                               normalrenderingvpprogram);
-    err = glGetError();
-
-    if (err != GL_NO_ERROR) {
-      SoGLContext_glGetIntegerv(sogl_glue_from_state(state), GL_PROGRAM_ERROR_POSITION_ARB, &errorPos);
-      SoDebugError::postWarning("soshape_bumpspecrender::initPrograms",
-                                "Error in normal rendering vertex program! (byte pos: %d) '%s'.\n",
-                                errorPos, glGetString(GL_PROGRAM_ERROR_STRING_ARB));
-
-    }
+    reportProgramError(glue, "normal rendering vertex program");
 
     diffuse_programidx * newstruct = new diffuse_programidx;
     newstruct->glue = glue; // Store the SoGLContext for later when class is to be destructed.
@@ -353,46 +349,21 @@ soshape_bumprender::initPrograms(const SoGLContext * glue, SoState * state)
     SoGLContext_glBindProgram(glue, GL_FRAGMENT_PROGRAM_ARB, this->fragmentprogramid);
     SoGLContext_glProgramString(glue, GL_FRAGMENT_PROGRAM_ARB, GL_PROGRAM_FORMAT_ASCII_ARB,
                               (GLsizei)strlen(bumpspecfpprogram), bumpspecfpprogram);
-    // FIXME: Maybe a wrapper for catching fragment program errors
-    // should be a part of GLUE... (20031204 handegar)
-    GLint errorPos;
-    GLenum err = glGetError();
-    if (err != GL_NO_ERROR) {
-      SoGLContext_glGetIntegerv(sogl_glue_from_state(state), GL_PROGRAM_ERROR_POSITION_ARB, &errorPos);
-      SoDebugError::postWarning("soshape_bumpspecrender::initPrograms",
-                                "Error in fragment program! (byte pos: %d) '%s'.\n",
-                                errorPos, glGetString(GL_PROGRAM_ERROR_STRING_ARB));
-
-    }
+    reportProgramError(glue, "fragment program");
 
     SoGLContext_glGenPrograms(glue, 1, &this->dirlightvertexprogramid); // -- Directional light program
     SoGLContext_glBindProgram(glue, GL_VERTEX_PROGRAM_ARB, this->dirlightvertexprogramid);
     SoGLContext_glProgramString(glue, GL_VERTEX_PROGRAM_ARB, GL_PROGRAM_FORMAT_ASCII_ARB,
                               (GLsizei)strlen(directionallightvpprogram), directionallightvpprogram);
 
-    err = glGetError();
-    if (err != GL_NO_ERROR) {
-      SoGLContext_glGetIntegerv(sogl_glue_from_state(state), GL_PROGRAM_ERROR_POSITION_ARB, &errorPos);
-      SoDebugError::postWarning("soshape_bumpspecrender::initPrograms",
-                                "Error in directional light vertex program! "
-                                "(byte pos: %d) '%s'.\n",
-                                errorPos, glGetString(GL_PROGRAM_ERROR_STRING_ARB));
-
-    }
+    reportProgramError(glue, "directional light vertex program");
 
     SoGLContext_glGenPrograms(glue, 1, &this->pointlightvertexprogramid); // -- Point light program
     SoGLContext_glBindProgram(glue, GL_VERTEX_PROGRAM_ARB, this->pointlightvertexprogramid);
     SoGLContext_glProgramString(glue, GL_VERTEX_PROGRAM_ARB, GL_PROGRAM_FORMAT_ASCII_ARB,
                               (GLsizei)strlen(pointlightvpprogram), pointlightvpprogram);
 
-    err = glGetError();
-    if (err != GL_NO_ERROR) {
-      SoGLContext_glGetIntegerv(sogl_glue_from_state(state), GL_PROGRAM_ERROR_POSITION_ARB, &errorPos);
-      SoDebugError::postWarning("soshape_bumpspecrender::initPrograms",
-                                "Error in point light vertex program! (byte pos: %d) '%s'.\n",
-                                errorPos, glGetString(GL_PROGRAM_ERROR_STRING_ARB));
-
-    }
+    reportProgramError(glue, "point light vertex program");
 
     spec_programidx * newstruct = new spec_programidx;
     newstruct->glue = glue; // Store the SoGLContext for later when class is to be destructed.

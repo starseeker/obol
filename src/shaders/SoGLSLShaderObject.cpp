@@ -217,11 +217,11 @@ SoGLSLShaderObject::didOpenGLErrorOccur(const SbString & source, const SoGLConte
   // degrade performance a lot. If glFlush is not executed here, gl
   // errors from the shaders might not get caught until after the
   // geometry is rendered, which makes debugging really confusing.
-  if (glerror_debug && glue) {
+  if (glerror_debug) {
     SoGLContext_glFlush(glue);
   }
 
-  GLenum glErr = glue ? SoGLContext_glGetError(glue) : glGetError();
+  GLenum glErr = SoGLContext_glGetError(glue);
   while (glErr != GL_NO_ERROR) {
     SoDebugError::post(source.getString(), "error: '%s' %s",
                        coin_glerror_string(glErr),
@@ -230,7 +230,7 @@ SoGLSLShaderObject::didOpenGLErrorOccur(const SbString & source, const SoGLConte
                        "and re-run to get more information)");
 
     retCode = TRUE;
-    glErr = glue ? SoGLContext_glGetError(glue) : glGetError();
+    glErr = SoGLContext_glGetError(glue);
   }
   return retCode;
 }

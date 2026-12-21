@@ -1125,18 +1125,18 @@ SoGLRenderAction::beginTraversal(SoNode * node)
   // Install the thread-local render glue so that SoCallback nodes using
   // <Inventor/gl.h> macros (which call sogl_current_render_glue()) get the
   // correct dispatch context for this traversal pass.
-  sogl_set_current_render_glue(SoGLContext_instance(PRIVATE(this)->cachecontext));
+  const SoGLContext * glue = SoGLContext_instance(PRIVATE(this)->cachecontext);
+  sogl_set_current_render_glue(glue);
 
   int err_before_init = GL_NO_ERROR;
 
   if (sogl_glerror_debugging()) {
-    err_before_init = glGetError();
+    err_before_init = SoGLContext_glGetError(glue);
   }
 
   if (PRIVATE(this)->needglinit) {
     PRIVATE(this)->needglinit = FALSE;
 
-    const SoGLContext * glue = SoGLContext_instance(PRIVATE(this)->cachecontext);
     // we are always using GL_COLOR_MATERIAL in Coin
     SoGLContext_glColorMaterial(glue, GL_FRONT_AND_BACK, GL_DIFFUSE);
     SoGLContext_glEnable(glue, GL_COLOR_MATERIAL);
@@ -1163,7 +1163,7 @@ SoGLRenderAction::beginTraversal(SoNode * node)
   int err_after_init = GL_NO_ERROR;
 
   if (sogl_glerror_debugging()) {
-    err_after_init = glGetError();
+    err_after_init = SoGLContext_glGetError(glue);
   }
 
   if (OBOL_DEBUG && ((err_before_init != GL_NO_ERROR) || (err_after_init != GL_NO_ERROR))) {
@@ -2323,11 +2323,11 @@ SoGLRenderActionP::renderOneBlendLayer(const SoState * state,
 
 
   // Clear all errors before traversal, just in case.
-  GLenum glerror =  sogl_glerror_debugging() ? glGetError() : GL_NO_ERROR;
+  GLenum glerror = sogl_glerror_debugging() ? SoGLContext_glGetError(glue) : GL_NO_ERROR;
   while (glerror) {
     SoDebugError::postWarning("renderOneBlendLayer",
                               "glError() = %d\n", glerror);
-    glerror = glGetError();
+    glerror = SoGLContext_glGetError(glue);
   }
 
   // Do the rendering
@@ -2428,12 +2428,12 @@ SoGLRenderActionP::initSortedLayersBlendRendering(const SoState * state)
     // FIXME: Maybe a wrapper for catching fragment program errors
     // should be a part of GLUE... (20031204 handegar)
     GLint errorPos;
-    GLenum err = sogl_glerror_debugging() ? glGetError() : GL_NO_ERROR;
+    GLenum err = sogl_glerror_debugging() ? SoGLContext_glGetError(glue) : GL_NO_ERROR;
     if (err) {
-      SoGLContext_glGetIntegerv(SoGLContext_instance(this->cachecontext), GL_PROGRAM_ERROR_POSITION_ARB, &errorPos);
+      SoGLContext_glGetIntegerv(glue, GL_PROGRAM_ERROR_POSITION_ARB, &errorPos);
       SoDebugError::postWarning("initSortedLayersBlendRendering",
                                 "Error in fragment program! (byte pos: %d) '%s'.\n",
-                                errorPos, glGetString(GL_PROGRAM_ERROR_STRING_ARB));
+                                errorPos, SoGLContext_glGetString(glue, GL_PROGRAM_ERROR_STRING_ARB));
 
     }
 
@@ -2726,8 +2726,8 @@ SoGLRenderActionP::renderSortedLayersFP(const SoState * state)
   SoGLContext_glDisable(SoGLContext_instance(this->cachecontext), GL_DEPTH_TEST);
   SoGLContext_glClear(SoGLContext_instance(this->cachecontext), GL_COLOR_BUFFER_BIT);
 
-  SbBool cullface = glIsEnabled(GL_CULL_FACE);
-  SbBool lighting = glIsEnabled(GL_LIGHTING);
+  SbBool cullface = SoGLContext_glIsEnabled(glue, GL_CULL_FACE);
+  SbBool lighting = SoGLContext_glIsEnabled(glue, GL_LIGHTING);
 
   SoGLContext_glDisable(SoGLContext_instance(this->cachecontext), GL_CULL_FACE);
   SoGLContext_glDisable(SoGLContext_instance(this->cachecontext), GL_FRAGMENT_PROGRAM_ARB);
@@ -2787,7 +2787,7 @@ SoGLRenderActionP::renderSortedLayersNV(const SoState * state)
 
   // Must make sure that the GL_CULL_FACE state is preserved if the scene
   // contains both solid and non-solid shapes.
-  SbBool cullface = glIsEnabled(GL_CULL_FACE);
+  SbBool cullface = SoGLContext_glIsEnabled(glue, GL_CULL_FACE);
   SoGLContext_glDisable(SoGLContext_instance(this->cachecontext), GL_CULL_FACE);
 
   SoGLContext_glBlendFunc(SoGLContext_instance(this->cachecontext), GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);

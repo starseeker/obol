@@ -1202,7 +1202,7 @@ SoMarkerSet::GLRender(SoGLRenderAction * action)
   SoGLContext_glGetIntegerv(sogl_glue_from_state(state), GL_MAX_CLIP_PLANES, &numPlanes);
   SbList<SbBool> planesEnabled;
   for (GLint i = 0; i < numPlanes; ++i) {
-    planesEnabled.append(glIsEnabled(GL_CLIP_PLANE0 + i));
+    planesEnabled.append(SoGLContext_glIsEnabled(sogl_glue_from_state(state), GL_CLIP_PLANE0 + i));
     SoGLContext_glDisable(sogl_glue_from_state(state), GL_CLIP_PLANE0 + i);
   }
 

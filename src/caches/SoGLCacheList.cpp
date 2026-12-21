@@ -237,7 +237,7 @@ SoGLCacheList::call(SoGLRenderAction * action)
 
         static SbBool chkglerr = sogl_glerror_debugging();
         if (chkglerr) {
-          GLenum err = glGetError();
+          GLenum err = SoGLContext_glGetError(sogl_glue_instance(state));
           if (err != GL_NO_ERROR) {
             SoDebugError::post("SoGLCacheList::call",
                                "An OpenGL error (%s) was detected after a "
