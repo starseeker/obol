@@ -613,7 +613,8 @@ bool CadRendererGL::renderFlatWire(
 
     const CadWireRasterState rasterState =
         captureWireRasterState(glue, caps_.hasLineStipple);
-    const bool fixedFunction = caps_.isSoftwareRenderer;
+    const bool fixedFunction =
+        caps_.isSoftwareRenderer && !softwareGlslRequested();
     GLboolean wasLighting = GL_FALSE;
     GLint locColor = -1;
     GLint locPos = 0;
@@ -1634,7 +1635,7 @@ bool CadRendererGL::renderFlatShaded(
         lastRenderedWork_.occurrenceCount,
         static_cast<uint64_t>(semanticOccurrenceCount));
 
-    if (caps_.isSoftwareRenderer) {
+    if (caps_.isSoftwareRenderer && !softwareGlslRequested()) {
         glue->glMatrixMode(GL_PROJECTION);
         glue->glPushMatrix();
         glue->glLoadMatrixf(projectionMatrix[0]);
@@ -1792,7 +1793,7 @@ bool CadRendererGL::renderFlatTriangleEdges(
     glue->glGetIntegerv(GL_POLYGON_MODE, polygonMode);
     glue->glPolygonMode(GL_FRONT_AND_BACK, GL_LINE);
 
-    if (caps_.isSoftwareRenderer) {
+    if (caps_.isSoftwareRenderer && !softwareGlslRequested()) {
         glue->glMatrixMode(GL_PROJECTION);
         glue->glPushMatrix();
         glue->glLoadMatrixf(projectionMatrix[0]);

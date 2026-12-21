@@ -2108,6 +2108,10 @@ void CadRendererGL::renderAggregateProxies(
         const SbMatrix& viewProj, const SbMatrix& viewMatrix,
         const SbMatrix& projectionMatrix)
 {
+    if (activeOitPass_ == CadOitPass::SinglePassMrt ||
+            activeOitPass_ == CadOitPass::AccumOnly ||
+            activeOitPass_ == CadOitPass::RevealOnly)
+        return;
     const std::vector<CadSubpixelProxyPoint>& planPoints =
         presentationSubpixelProxyPoints(plan, glue, viewProj);
     const std::vector<CadSubpixelProxyPoint>& pressurePoints =
@@ -2683,12 +2687,18 @@ float CadRendererGL::activeWireEdgeDarken() const
 void CadRendererGL::uploadWireEdgeDarken(
     const SoGLContext *glue, GLuint program) const
 {
-    if (!glue || !program || !glue->glGetUniformLocationARB ||
-            !glue->glUniform1fARB)
+    if (!glue || !program || !glue->glGetUniformLocationARB)
         return;
-    const GLint loc = glue->glGetUniformLocationARB(program, "u_edgeDarken");
-    if (loc >= 0)
-        glue->glUniform1fARB(loc, activeWireEdgeDarken());
+    if (glue->glUniform1fARB) {
+        const GLint loc = glue->glGetUniformLocationARB(program, "u_edgeDarken");
+        if (loc >= 0)
+            glue->glUniform1fARB(loc, activeWireEdgeDarken());
+    }
+    if (glue->glUniform1iARB) {
+        const GLint oitLoc = glue->glGetUniformLocationARB(program, "u_oitPass");
+        if (oitLoc >= 0)
+            glue->glUniform1iARB(oitLoc, static_cast<GLint>(this->activeOitPass_));
+    }
 }
 
 template <typename DrawFn>
@@ -3151,7 +3161,8 @@ void CadRendererGL::render(
         bool wireRendered = plan.wireItems.empty();
         if (!wireRendered) {
             const bool flatWireEnabled = configuration.flatWire;
-            const bool canUseFlatWire = caps_.isSoftwareRenderer ?
+            const bool canUseFlatWire =
+                (caps_.isSoftwareRenderer && !useWboit && !actionManagedOit) ?
                 caps_.canUseFixedVbo() :
                 (caps_.canUseVbo() && shaders_.wire);
             size_t wireInstanceCount = 0;
@@ -3164,6 +3175,7 @@ void CadRendererGL::render(
                  wireInstanceCount <= maximumSoftwareFlatWireInstances) :
                 plan.wireItems.size() >= 128;
             wireRendered = !adaptiveWireRanges &&
+                activeOitPass_ != CadOitPass::SinglePassMrt &&
                 flatWireEnabled && preferFlatWire &&
                 canUseFlatWire &&
                 renderFlatWire(plan, glue, viewProj);
@@ -3298,7 +3310,8 @@ void CadRendererGL::render(
      * cold scene back into tens of thousands of VBO uploads and draw calls.
      */
     const bool flatWireEnabled = configuration.flatWire;
-    const bool canUseFlatWire = caps_.isSoftwareRenderer ?
+    const bool canUseFlatWire =
+        (caps_.isSoftwareRenderer && !useWboit && !actionManagedOit) ?
         caps_.canUseFixedVbo() : (caps_.canUseVbo() && shaders_.wire);
     size_t wireInstanceCount = 0;
     for (const CadDrawItem& item : plan.wireItems)
@@ -3315,7 +3328,9 @@ void CadRendererGL::render(
          wireInstanceCount <= maximumSoftwareFlatWireInstances) :
         plan.wireItems.size() >= 128;
     const bool flatWireRendered = !forceFixedClipPlanes &&
-        !adaptiveWireRanges && flatWireEnabled &&
+        !adaptiveWireRanges &&
+        activeOitPass_ != CadOitPass::SinglePassMrt &&
+        flatWireEnabled &&
         preferFlatWire && canUseFlatWire &&
         renderFlatWire(plan, glue, viewProj);
     if (finishInterruptedFrame())
