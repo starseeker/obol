@@ -254,14 +254,12 @@ public:
 
     /**
      * Report the maximum offscreen rendering dimensions supported by this
-     * backend.  CoinOffscreenGLCanvas calls this instead of probing the
-     * global GL pipeline so that per-instance managers (e.g. an OSMesa
-     * renderer living alongside a system-GL renderer) can declare the right
-     * limits for their backend.
+     * backend.  Per-instance managers can declare their limits to avoid
+     * creating a temporary GL context for the query.
      *
      * The default implementation returns {0,0}, which causes CoinOffscreenGLCanvas
-     * to fall back to its global GL-probing logic (the traditional behaviour for
-     * the global context manager).  An OSMesa implementation should return a
+     * to query viewport limits in a temporary context from this manager.
+     * An OSMesa implementation can instead return a
      * large value (e.g. 16384 × 16384) since OSMesa is only RAM-limited.
      */
     virtual void maxOffscreenDimensions(unsigned int & width,
@@ -269,11 +267,10 @@ public:
     { width = 0; height = 0; }
 
     /**
-     * Look up a GL extension function pointer by name.
+     * Look up a core GL or extension function pointer by name.
      *
-     * Called by Obol's GL glue layer when dlsym() cannot locate a function
-     * (common for ARB/EXT extension entry points on modern split-GL systems
-     * where libOpenGL.so does not export them directly).
+     * Obol uses this to obtain entry points for the context's backend,
+     * including when it queries viewport limits in a temporary context.
      *
      * Platform-specific implementations should delegate to the appropriate
      * platform function-pointer resolver (e.g. glXGetProcAddress on X11,

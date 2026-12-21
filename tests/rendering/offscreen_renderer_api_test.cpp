@@ -2,11 +2,15 @@
 
 #include <gtest/gtest.h>
 
+#include <cstring>
+#include <memory>
+
 #include <Inventor/SbColor.h>
 #include <Inventor/SbColor4f.h>
 #include <Inventor/SbViewportRegion.h>
 #include <Inventor/actions/SoGLRenderAction.h>
 #include <Inventor/actions/SoAction.h>
+#include <Inventor/SoDB.h>
 #include <Inventor/SoOffscreenRenderer.h>
 #include <Inventor/SoRenderManager.h>
 #include <Inventor/nodes/SoCube.h>
@@ -28,7 +32,72 @@ SoGLRenderAction::AbortCode continueRendering(void * user_data)
     return SoGLRenderAction::CONTINUE;
 }
 
+class ViewportProbeManager : public SoDB::ContextManager {
+public:
+    explicit ViewportProbeManager(bool resolveProbe) : resolveProbe(resolveProbe) {}
+
+    bool available() const { return static_cast<bool>(backend); }
+    bool queriedViewportLimit() const { return queriedBeforeFirstDestroy; }
+
+    void * createOffscreenContext(unsigned int width, unsigned int height) override
+    { return backend->createOffscreenContext(width, height); }
+
+    SbBool makeContextCurrent(void * context) override
+    { return backend->makeContextCurrent(context); }
+
+    void restorePreviousContext(void * context) override
+    { backend->restorePreviousContext(context); }
+
+    void destroyContext(void * context) override
+    {
+        backend->destroyContext(context);
+        firstContextDestroyed = true;
+    }
+
+    SbBool isOSMesaContext(void * context) override
+    { return backend->isOSMesaContext(context); }
+
+    void * getProcAddress(const char * name) override
+    {
+        if (!firstContextDestroyed && std::strcmp(name, "glGetIntegerv") == 0) {
+            queriedBeforeFirstDestroy = true;
+            if (!resolveProbe) return nullptr;
+        }
+        return backend->getProcAddress(name);
+    }
+
+    void getActualSurfaceSize(void * context, unsigned int & width,
+                              unsigned int & height) const override
+    { backend->getActualSurfaceSize(context, width, height); }
+
+private:
+    std::unique_ptr<SoDB::ContextManager> backend{SoDB::createOSMesaContextManager()};
+    const bool resolveProbe;
+    bool firstContextDestroyed = false;
+    bool queriedBeforeFirstDestroy = false;
+};
+
 } // namespace
+
+TEST(OffscreenRenderer, ViewportLimitProbeUsesItsContextManager)
+{
+    for (const bool resolveProbe : {true, false}) {
+        SCOPED_TRACE(resolveProbe ? "custom resolver" : "built-in OSMesa resolver");
+        ViewportProbeManager manager(resolveProbe);
+        if (!manager.available()) GTEST_SKIP() << "OSMesa unavailable";
+
+        constexpr short viewportSize = 64;
+        SoOffscreenRenderer renderer(&manager, SbViewportRegion(viewportSize, viewportSize));
+        auto * root = new SoSeparator;
+        root->ref();
+        root->addChild(new SoPerspectiveCamera);
+        root->addChild(new SoCube);
+
+        EXPECT_TRUE(renderer.render(root));
+        EXPECT_TRUE(manager.queriedViewportLimit());
+        root->unref();
+    }
+}
 
 TEST(OffscreenRenderer, ConfigurationApiRetainsViewportComponentsAndBackground)
 {

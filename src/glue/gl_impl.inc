@@ -346,6 +346,7 @@ static void coingl_osmesa_registry_cleanup(void)
    gl_osmesa.cpp.  The linker resolves these from the glue_osmesa object. */
 const SoGLContext * osmesa_SoGLContext_instance(int contextid);
 void osmesa_SoGLContext_destruct(uint32_t contextid);
+void * osmesa_SoGLContext_getprocaddress(const SoGLContext * glue, const char * symname);
 #endif /* OBOL_DUAL_GL_BUILD */
 
 static SoDB::ContextManager * coingl_get_context_manager(int contextid);
@@ -5780,9 +5781,19 @@ SoGLContext_context_max_dimensions(void * mgr_ptr, unsigned int * width, unsigne
 
   SoGLContext probe = {};
   probe.context_manager = manager;
-  const auto getIntegerv = reinterpret_cast<OBOL_PFNGLGETINTEGERVPROC>(
-    manager->isOSMesaContext(ctx) ? manager->getProcAddress("glGetIntegerv")
-                                 : SoGLContext_getprocaddress(&probe, "glGetIntegerv"));
+  constexpr char queryName[] = "glGetIntegerv";
+  void * queryAddress;
+  if (manager->isOSMesaContext(ctx)) {
+    queryAddress = manager->getProcAddress(queryName);
+#if defined(OBOL_DUAL_GL_BUILD) && !defined(SOGL_PREFIX_SET)
+    if (!queryAddress) queryAddress = osmesa_SoGLContext_getprocaddress(&probe, queryName);
+#elif defined(OBOL_SWRAST_BUILD)
+    if (!queryAddress) queryAddress = SoGLContext_getprocaddress(&probe, queryName);
+#endif
+  } else {
+    queryAddress = SoGLContext_getprocaddress(&probe, queryName);
+  }
+  const auto getIntegerv = reinterpret_cast<OBOL_PFNGLGETINTEGERVPROC>(queryAddress);
   if (getIntegerv) getIntegerv(GL_MAX_VIEWPORT_DIMS, size);
   if (SoGLContext_debug()) {
     cc_debugerror_postinfo("SoGLContext_context_max_dimensions",
