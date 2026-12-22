@@ -118,13 +118,18 @@ CadGLCaps CadGLCaps::detect(const SoGLContext * glue)
          std::strstr(rendererString, "Software Rasterizer"));
     bool compatibilityProfile = versionString &&
         std::strstr(versionString, "OpenGL ES") == nullptr;
-#if defined(GL_CONTEXT_PROFILE_MASK) && defined(GL_CONTEXT_COMPATIBILITY_PROFILE_BIT)
+#if defined(GL_CONTEXT_PROFILE_MASK) && defined(GL_CONTEXT_CORE_PROFILE_BIT) && defined(GL_CONTEXT_COMPATIBILITY_PROFILE_BIT)
     if (compatibilityProfile && versionString && versionString[0] >= '3' &&
         glue->glGetIntegerv) {
         GLint profileMask = 0;
         glue->glGetIntegerv(GL_CONTEXT_PROFILE_MASK, &profileMask);
-        compatibilityProfile =
-            (profileMask & GL_CONTEXT_COMPATIBILITY_PROFILE_BIT) != 0;
+        /* Legacy contexts (e.g. glXCreateContext without profile mask
+         * attributes on NVIDIA) report profileMask == 0 and provide full
+         * compatibility functionality. Only reject explicit core profiles. */
+        if ((profileMask & GL_CONTEXT_CORE_PROFILE_BIT) != 0 &&
+            (profileMask & GL_CONTEXT_COMPATIBILITY_PROFILE_BIT) == 0) {
+            compatibilityProfile = false;
+        }
     }
 #endif
     caps.compatibilityProfile = compatibilityProfile;

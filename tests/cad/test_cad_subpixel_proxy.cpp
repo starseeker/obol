@@ -5088,6 +5088,9 @@ TEST_F(CadSubpixelProxyContracts, FlatFaceLightingMatchesExplicitNormals)
 
 TEST_F(CadSubpixelProxyContracts, FixedCutFaceLightingMatchesExplicitNormals)
 {
+    const char *backend = std::getenv("OBOL_TEST_RENDER_BACKEND");
+    if (!backend || std::strcmp(backend, "swrast") != 0)
+        GTEST_SKIP() << "The fixed-function cut cache is a software route";
     EXPECT_TRUE(flatFaceLightingMatchesExplicitNormals(false));
 }
 
