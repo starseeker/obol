@@ -64,7 +64,7 @@
 */
 class OBOL_DLL_API SbString {
 public:
-  SbString(void);
+  SbString(void) noexcept;
   SbString(const char * s);
   SbString(const wchar_t * s);
   SbString(const char * s, int start, int end);
@@ -87,8 +87,13 @@ public:
     return static_cast<int>(this->string().length());
   }
 
-  void makeEmpty(SbBool /*freeold*/ = TRUE) {
-    this->mutableString().clear();
+  void makeEmpty(SbBool freeold = TRUE) {
+    if (freeold) {
+      delete this->str_;
+      this->str_ = nullptr;
+    } else if (this->str_) {
+      this->str_->clear();
+    }
   }
 
   const char * getString(void) const { return this->string().c_str(); }
@@ -122,7 +127,11 @@ public:
   }
 
   SbString & operator=(const char * s) {
-    this->mutableString() = s ? s : "";
+    if (!s || s[0] == '\0') {
+      this->makeEmpty(FALSE);
+    } else {
+      this->mutableString() = s;
+    }
     return *this;
   }
   

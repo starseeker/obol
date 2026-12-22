@@ -59,39 +59,40 @@
 #include <Inventor/lists/SbList.h>
 #include "config.h"
 
-SbString::SbString(void) : str_(new std::string)
+SbString::SbString(void) noexcept : str_(nullptr)
 {
 }
 
-SbString::SbString(const char * str) : str_(new std::string(str ? str : ""))
+SbString::SbString(const char * str) :
+  str_(str && str[0] != '\0' ? new std::string(str) : nullptr)
 {
 }
 
-SbString::SbString(const wchar_t * str) : str_(new std::string)
+SbString::SbString(const wchar_t * str) : str_(nullptr)
 {
-  if (!str) return;
+  if (!str || str[0] == L'\0') return;
 
   std::wstring wide(str);
-  this->str_->reserve(wide.length());
+  std::string & target = this->mutableString();
+  target.reserve(wide.length());
   for (wchar_t character : wide) {
-    *this->str_ += character <= 0xFF ? static_cast<char>(character) : '?';
+    target += character <= 0xFF ? static_cast<char>(character) : '?';
   }
 }
 
-SbString::SbString(const char * str, int start, int end) :
-  str_(new std::string)
+SbString::SbString(const char * str, int start, int end) : str_(nullptr)
 {
   if (!str || start < 0) return;
 
   std::string source(str);
   if (end == -1) end = static_cast<int>(source.length()) - 1;
   if (end >= start && start < static_cast<int>(source.length())) {
-    *this->str_ = source.substr(start, end - start + 1);
+    this->mutableString() = source.substr(start, end - start + 1);
   }
 }
 
 SbString::SbString(const SbString & str) :
-  str_(new std::string(*str.str_))
+  str_(str.str_ && !str.str_->empty() ? new std::string(*str.str_) : nullptr)
 {
 }
 
@@ -113,7 +114,13 @@ SbString::~SbString()
 SbString &
 SbString::operator=(const SbString & str)
 {
-  if (this != &str) this->mutableString() = str.string();
+  if (this != &str) {
+    if (!str.str_ || str.str_->empty()) {
+      this->makeEmpty(FALSE);
+    } else {
+      this->mutableString() = *str.str_;
+    }
+  }
   return *this;
 }
 
