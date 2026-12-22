@@ -37,6 +37,7 @@
 #include <cstdio>
 #include <cstdint>
 #include <string>
+#include <string_view>
 #include <cstring>
 
 #ifdef OBOL_INTERNAL
@@ -73,18 +74,16 @@ public:
   SbString(const int digits);
   ~SbString();
 
-  uint32_t hash(void) const { 
-    std::hash<std::string> hasher;
-    return static_cast<uint32_t>(hasher(this->string()));
-  }
-  
-  static uint32_t hash(const char * s) { 
-    std::hash<std::string> hasher;
-    return static_cast<uint32_t>(hasher(s ? s : ""));
+  uint32_t hash(void) const {
+    return static_cast<uint32_t>(std::hash<std::string_view>{}(this->view()));
   }
 
-  int getLength(void) const { 
-    return static_cast<int>(this->string().length());
+  static uint32_t hash(const char * s) {
+    return static_cast<uint32_t>(std::hash<std::string_view>{}(s ? s : ""));
+  }
+
+  int getLength(void) const {
+    return static_cast<int>(this->view().length());
   }
 
   void makeEmpty(SbBool freeold = TRUE) {
@@ -94,74 +93,92 @@ public:
     } else if (this->str_) {
       this->str_->clear();
     }
+    this->sso_len_ = 0;
+    this->sso_[0] = '\0';
   }
 
-  const char * getString(void) const { return this->string().c_str(); }
+  const char * getString(void) const {
+    return this->str_ ? this->str_->c_str() : this->sso_;
+  }
 
   SbString getSubString(int startidx, int endidx = -1) const {
     if (startidx < 0) return SbString();
-    
-    std::string temp = this->string();
-    if (endidx == -1) endidx = static_cast<int>(temp.length()) - 1;
-    
-    if (startidx < static_cast<int>(temp.length()) && endidx >= startidx) {
-      return SbString(temp.substr(startidx, endidx - startidx + 1).c_str());
+
+    const std::string_view sv = this->view();
+    if (endidx == -1) endidx = static_cast<int>(sv.length()) - 1;
+
+    if (startidx < static_cast<int>(sv.length()) && endidx >= startidx) {
+      return SbString(sv.data(), startidx, endidx);
     }
     return SbString();
   }
-  
+
   void deleteSubString(int startidx, int endidx = -1) {
     if (startidx < 0) return;
-    
-    if (endidx == -1) endidx = static_cast<int>(this->string().length()) - 1;
-    
-    if (startidx < static_cast<int>(this->string().length()) && endidx >= startidx) {
-      this->mutableString().erase(startidx, endidx - startidx + 1);
+
+    const int len = this->getLength();
+    if (endidx == -1) endidx = len - 1;
+
+    if (startidx < len && endidx >= startidx) {
+      const size_t count = static_cast<size_t>(endidx - startidx + 1);
+      if (this->str_) {
+        this->str_->erase(static_cast<size_t>(startidx), count);
+      } else {
+        const size_t tail = static_cast<size_t>(len) - static_cast<size_t>(endidx) - 1;
+        std::memmove(this->sso_ + startidx, this->sso_ + endidx + 1, tail + 1);
+        this->sso_len_ = static_cast<uint8_t>(static_cast<size_t>(len) - count);
+      }
     }
   }
 
-  void addIntString(const int value) { this->mutableString() += std::to_string(value); }
+  void addIntString(const int value) {
+    char buf[32];
+    const int n = std::snprintf(buf, sizeof(buf), "%d", value);
+    if (n > 0) this->appendData(buf, static_cast<size_t>(n));
+  }
 
-  char operator[](int index) const { 
-    return (index >= 0 && index < static_cast<int>(this->string().length())) ? this->string()[index] : '\0';
+  char operator[](int index) const {
+    const std::string_view sv = this->view();
+    return (index >= 0 && index < static_cast<int>(sv.length())) ? sv[static_cast<size_t>(index)] : '\0';
   }
 
   SbString & operator=(const char * s) {
     if (!s || s[0] == '\0') {
       this->makeEmpty(FALSE);
     } else {
-      this->mutableString() = s;
+      this->assignData(s, std::strlen(s));
     }
     return *this;
   }
-  
+
   SbString & operator=(const SbString & s);
   SbString & operator=(SbString && s) noexcept;
 
   SbString & operator+=(const char * s) {
-    if (s) this->mutableString() += s;
-    return *this;
-  }
-  
-  SbString & operator+=(const SbString & s) {
-    this->mutableString() += s.string();
-    return *this;
-  }
-  
-  SbString & operator+=(const char c) {
-    this->mutableString() += c;
+    if (s && s[0] != '\0') this->appendData(s, std::strlen(s));
     return *this;
   }
 
-  int operator!(void) const { return this->string().empty(); }
+  SbString & operator+=(const SbString & s) {
+    const std::string_view sv = s.view();
+    if (!sv.empty()) this->appendData(sv.data(), sv.length());
+    return *this;
+  }
+
+  SbString & operator+=(const char c) {
+    this->appendData(&c, 1);
+    return *this;
+  }
+
+  int operator!(void) const { return this->view().empty(); }
 
   int compareSubString(const char * text, int offset = 0) const {
-    if (!text || offset < 0 || offset >= static_cast<int>(this->string().length())) {
+    const std::string_view sv = this->view();
+    if (!text || offset < 0 || offset >= static_cast<int>(sv.length())) {
       return text && *text ? -1 : 0;
     }
-    
-    std::string substr = this->string().substr(offset, std::strlen(text));
-    return substr.compare(text);
+
+    return sv.substr(static_cast<size_t>(offset), std::strlen(text)).compare(text);
   }
 
   SbString & sprintf(const char * formatstr, ...) OBOL_PRINTF_FORMAT(2, 3) {
@@ -171,30 +188,36 @@ public:
     va_end(args);
     return *this;
   }
-  
+
   SbString & vsprintf(const char * formatstr, va_list args) OBOL_PRINTF_FORMAT(2, 0) {
-    // Probe the required size using a copy of the va_list, so the
-    // original remains valid for the actual formatting call.
     va_list args_copy;
     va_copy(args_copy, args);
     int size = std::vsnprintf(nullptr, 0, formatstr, args_copy);
     va_end(args_copy);
 
     if (size > 0) {
-      std::string & target = this->mutableString();
-      target.resize(size + 1);
-      std::vsnprintf(&target[0], size + 1, formatstr, args);
-      target.resize(size); // Remove the null terminator
+      if (!this->str_ && static_cast<size_t>(size) < SSO_CAPACITY) {
+        std::vsnprintf(this->sso_, SSO_CAPACITY, formatstr, args);
+        this->sso_len_ = static_cast<uint8_t>(size);
+      } else {
+        std::string & target = this->mutableString();
+        target.resize(static_cast<size_t>(size) + 1);
+        std::vsnprintf(&target[0], static_cast<size_t>(size) + 1, formatstr, args);
+        target.resize(static_cast<size_t>(size));
+      }
     } else {
-      this->mutableString().clear();
+      this->makeEmpty(FALSE);
     }
 
     return *this;
   }
 
   void apply(char (*func)(char input)) {
-    std::string & target = this->mutableString();
-    std::transform(target.begin(), target.end(), target.begin(), func);
+    if (this->str_) {
+      for (char & c : *this->str_) c = func(c);
+    } else {
+      for (uint8_t i = 0; i < this->sso_len_; ++i) this->sso_[i] = func(this->sso_[i]);
+    }
   }
 
   int find(const SbString & s) const;
@@ -222,38 +245,47 @@ public:
   friend const SbString operator+(const char * s, const SbString & sbstr);
 
 private:
-  const std::string & string(void) const noexcept;
+  static constexpr size_t SSO_CAPACITY = 24;
+
+  std::string_view view(void) const noexcept {
+    return this->str_ ? std::string_view(*this->str_) : std::string_view(this->sso_, this->sso_len_);
+  }
+  void assignData(const char * data, size_t len);
+  void appendData(const char * data, size_t len);
   std::string & mutableString(void);
+
   std::string * str_;
+  char sso_[SSO_CAPACITY];
+  uint8_t sso_len_;
 };
 
 inline int operator==(const SbString & sbstr, const char * s)
-{ return (sbstr.string().compare(s ? s : "") == 0); }
+{ return (sbstr.view().compare(s ? s : "") == 0); }
 inline int operator==(const char * s, const SbString & sbstr)
-{ return (sbstr.string().compare(s ? s : "") == 0); }
+{ return (sbstr.view().compare(s ? s : "") == 0); }
 inline int operator==(const SbString & str1, const SbString & str2)
-{ return (str1.string() == str2.string()); }
+{ return (str1.view() == str2.view()); }
 
 inline int operator!=(const SbString & sbstr, const char * s)
-{ return (sbstr.string().compare(s ? s : "") != 0); }
+{ return (sbstr.view().compare(s ? s : "") != 0); }
 inline int operator!=(const char * s, const SbString & sbstr)
-{ return (sbstr.string().compare(s ? s : "") != 0); }
+{ return (sbstr.view().compare(s ? s : "") != 0); }
 inline int operator!=(const SbString & str1, const SbString & str2)
-{ return (str1.string() != str2.string()); }
+{ return (str1.view() != str2.view()); }
 
 inline int operator<(const SbString & sbstr, const char * s)
-{ return (sbstr.string().compare(s ? s : "") < 0); }
+{ return (sbstr.view().compare(s ? s : "") < 0); }
 inline int operator<(const char * s, const SbString & sbstr)
-{ return ((s ? s : "") < sbstr.string()); }
+{ return (std::string_view(s ? s : "") < sbstr.view()); }
 inline int operator<(const SbString & str1, const SbString & str2)
-{ return (str1.string() < str2.string()); }
+{ return (str1.view() < str2.view()); }
 
 inline int operator>(const SbString & sbstr, const char * s)
-{ return (sbstr.string().compare(s ? s : "") > 0); }
+{ return (sbstr.view().compare(s ? s : "") > 0); }
 inline int operator>(const char * s, const SbString & sbstr)
-{ return ((s ? s : "") > sbstr.string()); }
+{ return (std::string_view(s ? s : "") > sbstr.view()); }
 inline int operator>(const SbString & str1, const SbString & str2)
-{ return (str1.string() > str2.string()); }
+{ return (str1.view() > str2.view()); }
 
 inline const SbString operator+(const SbString & str1, const SbString & str2)
 { 

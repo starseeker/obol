@@ -59,51 +59,81 @@
 #include <Inventor/lists/SbList.h>
 #include "config.h"
 
-SbString::SbString(void) noexcept : str_(nullptr)
+SbString::SbString(void) noexcept : str_(nullptr), sso_len_(0)
 {
+  this->sso_[0] = '\0';
 }
 
-SbString::SbString(const char * str) :
-  str_(str && str[0] != '\0' ? new std::string(str) : nullptr)
+SbString::SbString(const char * str) : str_(nullptr), sso_len_(0)
 {
+  this->sso_[0] = '\0';
+  if (str && str[0] != '\0') {
+    this->assignData(str, std::strlen(str));
+  }
 }
 
-SbString::SbString(const wchar_t * str) : str_(nullptr)
+SbString::SbString(const wchar_t * str) : str_(nullptr), sso_len_(0)
 {
+  this->sso_[0] = '\0';
   if (!str || str[0] == L'\0') return;
 
-  std::wstring wide(str);
-  std::string & target = this->mutableString();
-  target.reserve(wide.length());
-  for (wchar_t character : wide) {
-    target += character <= 0xFF ? static_cast<char>(character) : '?';
+  const size_t wlen = std::wcslen(str);
+  if (wlen < SSO_CAPACITY) {
+    for (size_t i = 0; i < wlen; ++i) {
+      this->sso_[i] = str[i] <= 0xFF ? static_cast<char>(str[i]) : '?';
+    }
+    this->sso_[wlen] = '\0';
+    this->sso_len_ = static_cast<uint8_t>(wlen);
+  } else {
+    std::string & target = this->mutableString();
+    target.reserve(wlen);
+    for (size_t i = 0; i < wlen; ++i) {
+      target += str[i] <= 0xFF ? static_cast<char>(str[i]) : '?';
+    }
   }
 }
 
-SbString::SbString(const char * str, int start, int end) : str_(nullptr)
+SbString::SbString(const char * str, int start, int end) : str_(nullptr), sso_len_(0)
 {
+  this->sso_[0] = '\0';
   if (!str || start < 0) return;
 
-  std::string source(str);
-  if (end == -1) end = static_cast<int>(source.length()) - 1;
-  if (end >= start && start < static_cast<int>(source.length())) {
-    this->mutableString() = source.substr(start, end - start + 1);
+  const size_t len = std::strlen(str);
+  if (end == -1) end = static_cast<int>(len) - 1;
+  if (end >= start && start < static_cast<int>(len)) {
+    this->assignData(str + start, static_cast<size_t>(end - start + 1));
   }
 }
 
-SbString::SbString(const SbString & str) :
-  str_(str.str_ && !str.str_->empty() ? new std::string(*str.str_) : nullptr)
+SbString::SbString(const SbString & str) : str_(nullptr), sso_len_(0)
 {
+  this->sso_[0] = '\0';
+  const std::string_view sv = str.view();
+  if (!sv.empty()) {
+    this->assignData(sv.data(), sv.length());
+  }
 }
 
-SbString::SbString(SbString && str) noexcept : str_(str.str_)
+SbString::SbString(SbString && str) noexcept : str_(str.str_), sso_len_(str.sso_len_)
 {
+  if (!this->str_) {
+    std::memcpy(this->sso_, str.sso_, static_cast<size_t>(this->sso_len_) + 1);
+  } else {
+    this->sso_[0] = '\0';
+  }
   str.str_ = nullptr;
+  str.sso_len_ = 0;
+  str.sso_[0] = '\0';
 }
 
-SbString::SbString(const int digits) :
-  str_(new std::string(std::to_string(digits)))
+SbString::SbString(const int digits) : str_(nullptr), sso_len_(0)
 {
+  char buf[32];
+  const int n = std::snprintf(buf, sizeof(buf), "%d", digits);
+  this->sso_[0] = '\0';
+  if (n > 0) {
+    this->assignData(buf, static_cast<size_t>(n));
+  }
 }
 
 SbString::~SbString()
@@ -115,10 +145,11 @@ SbString &
 SbString::operator=(const SbString & str)
 {
   if (this != &str) {
-    if (!str.str_ || str.str_->empty()) {
+    const std::string_view sv = str.view();
+    if (sv.empty()) {
       this->makeEmpty(FALSE);
     } else {
-      this->mutableString() = *str.str_;
+      this->assignData(sv.data(), sv.length());
     }
   }
   return *this;
@@ -130,22 +161,64 @@ SbString::operator=(SbString && str) noexcept
   if (this != &str) {
     delete this->str_;
     this->str_ = str.str_;
+    this->sso_len_ = str.sso_len_;
+    if (!this->str_) {
+      std::memcpy(this->sso_, str.sso_, static_cast<size_t>(this->sso_len_) + 1);
+    } else {
+      this->sso_[0] = '\0';
+    }
     str.str_ = nullptr;
+    str.sso_len_ = 0;
+    str.sso_[0] = '\0';
   }
   return *this;
 }
 
-const std::string &
-SbString::string(void) const noexcept
+void
+SbString::assignData(const char * data, size_t len)
 {
-  static const std::string empty;
-  return this->str_ ? *this->str_ : empty;
+  if (this->str_) {
+    this->str_->assign(data, len);
+  } else if (len < SSO_CAPACITY) {
+    std::memcpy(this->sso_, data, len);
+    this->sso_[len] = '\0';
+    this->sso_len_ = static_cast<uint8_t>(len);
+  } else {
+    this->str_ = new std::string(data, len);
+    this->sso_len_ = 0;
+    this->sso_[0] = '\0';
+  }
+}
+
+void
+SbString::appendData(const char * data, size_t len)
+{
+  if (len == 0) return;
+  if (this->str_) {
+    this->str_->append(data, len);
+  } else if (static_cast<size_t>(this->sso_len_) + len < SSO_CAPACITY) {
+    std::memcpy(this->sso_ + this->sso_len_, data, len);
+    this->sso_len_ = static_cast<uint8_t>(this->sso_len_ + len);
+    this->sso_[this->sso_len_] = '\0';
+  } else {
+    std::string * s = new std::string;
+    s->reserve(static_cast<size_t>(this->sso_len_) + len);
+    s->append(this->sso_, this->sso_len_);
+    s->append(data, len);
+    this->str_ = s;
+    this->sso_len_ = 0;
+    this->sso_[0] = '\0';
+  }
 }
 
 std::string &
 SbString::mutableString(void)
 {
-  if (!this->str_) this->str_ = new std::string;
+  if (!this->str_) {
+    this->str_ = new std::string(this->sso_, this->sso_len_);
+    this->sso_len_ = 0;
+    this->sso_[0] = '\0';
+  }
   return *this->str_;
 }
 
@@ -270,11 +343,10 @@ SbString::findAll(const SbString & strarg, SbIntList & found) const
 SbString
 SbString::lower() const
 {
-  SbString newstr;
-  newstr.mutableString() = this->string();
-  std::string & target = newstr.mutableString();
-  std::transform(target.begin(), target.end(), target.begin(),
-                 [](unsigned char c) { return static_cast<char>(::tolower(c)); });
+  SbString newstr(*this);
+  newstr.apply([](char c) {
+    return static_cast<char>(::tolower(static_cast<unsigned char>(c)));
+  });
   return newstr;
 }
 
@@ -286,11 +358,10 @@ SbString::lower() const
 SbString
 SbString::upper() const
 {
-  SbString newstr;
-  newstr.mutableString() = this->string();
-  std::string & target = newstr.mutableString();
-  std::transform(target.begin(), target.end(), target.begin(),
-                 [](unsigned char c) { return static_cast<char>(::toupper(c)); });
+  SbString newstr(*this);
+  newstr.apply([](char c) {
+    return static_cast<char>(::toupper(static_cast<unsigned char>(c)));
+  });
   return newstr;
 }
 
